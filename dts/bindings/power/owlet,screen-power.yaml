@@ -1,0 +1,15 @@
+# Owlet 自定义 binding：屏幕供电 LDO 使能（shield 级）
+# 节点声明在显示 shield（owlet_view）overlay，驱动见该 shield 的 screen_power.c。
+description: |
+  屏幕供电 LDO（如 XC6220B331MR）的使能脚控制。高=供电，低=断电。
+  开机早期上电以保证屏幕控制器初始化；键盘进入深度睡眠时拉低断电，
+  唤醒（复位）后重新上电。仅带屏幕的键盘声明此节点。
+
+compatible: "owlet,screen-power"
+
+properties:
+  enable-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      LDO 使能脚（高有效）。接主控哪个 GPIO 由键盘/显示 shield 按走线声明。
