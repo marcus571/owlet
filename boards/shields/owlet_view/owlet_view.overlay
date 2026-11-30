@@ -2,6 +2,9 @@
  * Copyright (c) 2022 The ZMK Contributors
  *
  * SPDX-License-Identifier: MIT
+ *
+ * 2026-11-30：新增屏幕 LDO 使能节点（P0.06 → XC6220B331MR CE，高有效）。
+ *   深睡断电由 screen_power.c 负责；此节点仅带屏键盘声明。
  */
 
 &nice_view_spi {
@@ -25,5 +28,10 @@
             compatible = "zmk,behavior-screen-swap";
             #binding-cells = <0>;
         };
+    };
+
+    screen_power: screen-power {
+        compatible = "owlet,screen-power";
+        enable-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
     };
 };
