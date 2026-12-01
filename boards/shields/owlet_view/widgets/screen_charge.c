@@ -1,8 +1,7 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-01（诊断 v4 布局）：抓 FST/IDLE 两态寄存器。
-//   左: 0=REG00 1=REG01 2=REG02；右: 4=REG04(VREG) 8=REG08 9=REG09。
-//   重点看 4(VREG) 是否被写低、以及 FST/IDLE 切换时谁在变。
+// 2026-12-01：撤调试字段，恢复正式充电屏。
+//   左: Type / Set / Time；右: SOC / Chg(+T) / VBAT。单行≤10字符。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -18,21 +17,40 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     init_rect_dsc(&line_dsc, LVGL_FOREGROUND);
     lv_canvas_draw_rect(canvas, 80, 4, 1, 61, &line_dsc);
 
-    snprintf(text, sizeof(text), "0:%02X", state->dbg_reg00);
+    const char *type = "UNK";
+    if (state->vbus_stat == 1) {
+        type = "USB";
+    } else if (state->vbus_stat == 3) {
+        type = "CHG";
+    }
+    snprintf(text, sizeof(text), "Type:%s", type);
     lv_canvas_draw_text(canvas, 4, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "1:%02X", state->dbg_reg01);
+    snprintf(text, sizeof(text), "Set:%u", state->ichg_ma);
     lv_canvas_draw_text(canvas, 4, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "2:%02X", state->dbg_reg02);
+    uint32_t s = state->charge_duration_s;
+    snprintf(text, sizeof(text), "Time:%uh%02um", (unsigned)(s / 3600), (unsigned)((s / 60) % 60));
     lv_canvas_draw_text(canvas, 4, 48, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "4:%02X", state->dbg_reg04);
+    snprintf(text, sizeof(text), "SOC:%u%%", state->battery_soc);
     lv_canvas_draw_text(canvas, 84, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "8:%02X", state->dbg_reg08);
+    const char *chg = "IDLE";
+    switch (state->chrg_stat) {
+    case 1: chg = "PRE"; break;
+    case 2: chg = "FST"; break;
+    case 3: chg = "FULL"; break;
+    default: chg = "IDLE"; break;
+    }
+    if (state->therm_stat) {
+        snprintf(text, sizeof(text), "Chg:%s T", chg);
+    } else {
+        snprintf(text, sizeof(text), "Chg:%s", chg);
+    }
     lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "9:%02X", state->dbg_reg09);
+    snprintf(text, sizeof(text), "VBAT:%u.%02uV",
+             state->battery_voltage_mv / 1000, (state->battery_voltage_mv % 1000) / 10);
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
