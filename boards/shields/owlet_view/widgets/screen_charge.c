@@ -1,12 +1,28 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-01（诊断 v3 布局）：REG09 恒 00，改显示 REG00/01/02/08/09 + 充电阶段，
-//   抓"谁把充电关掉又打开"。左: 0=REG00 2=REG02 1=REG01；右: 8=REG08 9=REG09 S=阶段。
-//   定位完成后恢复正式布局（Type/Set/Time | SOC/Chg/VBAT）。
+// 2026-12-01：恢复正式布局（Type/Set/Time | SOC/Chg/VBAT），Chg 行末尾保留
+//   REG09 故障码两位 hex 便于观察；格式 ≤10 字符。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
 #include <stdio.h>
+
+static void format_current(char *buf, size_t len, uint16_t current_ma) {
+    if (current_ma < 1000) {
+        snprintf(buf, len, "%umA", current_ma);
+    } else {
+        snprintf(buf, len, "%u.%02uA", current_ma / 1000, (current_ma % 1000) / 10);
+    }
+}
+
+static void format_duration(char *buf, size_t len, uint32_t seconds) {
+    uint32_t mins = seconds / 60;
+    if (mins < 60) {
+        snprintf(buf, len, "%um", mins);
+    } else {
+        snprintf(buf, len, "%uh%02um", mins / 60, mins % 60);
+    }
+}
 
 void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_changed *state) {
     lv_draw_label_dsc_t label_dsc;
@@ -18,23 +34,46 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     init_rect_dsc(&line_dsc, LVGL_FOREGROUND);
     lv_canvas_draw_rect(canvas, 80, 4, 1, 61, &line_dsc);
 
-    /* 左栏 */
-    snprintf(text, sizeof(text), "0:%02X", state->dbg_reg00);
+    /* --- 左栏 --- */
+    const char *type_str = "UNK";
+    if (state->vbus_stat == 1 || state->vbus_stat == 2) {
+        type_str = "USB";
+    } else if (state->vbus_stat == 3) {
+        type_str = "CHG";
+    }
+    snprintf(text, sizeof(text), "Type:%s", type_str);
     lv_canvas_draw_text(canvas, 4, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "2:%02X", state->dbg_reg02);
+    char cur_str[16];
+    format_current(cur_str, sizeof(cur_str), state->ichg_ma);
+    snprintf(text, sizeof(text), "Set:%s", cur_str);
     lv_canvas_draw_text(canvas, 4, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "1:%02X", state->dbg_reg01);
+    char time_str[16];
+    format_duration(time_str, sizeof(time_str), state->charge_duration_s);
+    snprintf(text, sizeof(text), "Time:%s", time_str);
     lv_canvas_draw_text(canvas, 4, 48, 76, &label_dsc, text);
 
-    /* 右栏 */
-    snprintf(text, sizeof(text), "8:%02X", state->dbg_reg08);
+    /* --- 右栏 --- */
+    snprintf(text, sizeof(text), "SOC:%u%%", state->battery_soc);
     lv_canvas_draw_text(canvas, 84, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "9:%02X", state->dbg_reg09);
+    const char *chrg_str = "IDLE";
+    if (state->chrg_stat == 1) {
+        chrg_str = "PRE";
+    } else if (state->chrg_stat == 2) {
+        chrg_str = "FST";
+    } else if (state->chrg_stat == 3) {
+        chrg_str = "FULL";
+    }
+    if (state->therm_stat) {
+        snprintf(text, sizeof(text), "Chg:%sT%02X", chrg_str, state->dbg_reg09);
+    } else {
+        snprintf(text, sizeof(text), "Chg:%s%02X", chrg_str, state->dbg_reg09);
+    }
     lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "S:%u", state->chrg_stat);
+    uint16_t mv = state->battery_voltage_mv;
+    snprintf(text, sizeof(text), "VBAT:%u.%02uV", mv / 1000, (mv % 1000) / 10);
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
