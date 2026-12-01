@@ -2,9 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-01（诊断 v3）：REG09 恒 00 → 挂起不经过锁存故障；每轮 live 回读
- *   REG00/01/02/08 上屏，抓"谁把充电关掉又打开"（CHG_CONFIG/ICHG=0/IINDPM/HIZ/PG/VSYS）。
- * 保留：INT k_work_schedule 防饿死；先读 REG09 再清；ICHG 校验重写 + psel 两档。
+ * 2026-12-01（修复回归：锁存接口判定）：此前每轮用 zmk_usb_is_hid_ready() 驱动
+ *   PSEL/ICHG，而 HID 就绪状态抖动 → PSEL/IINDPM/ICHG 跟着抖 → 充电振荡、
+ *   连稳定 500mA 都丢失（第一块板 PSEL 静态高时是稳定的）。改为：插入 2s 后
+ *   判定一次接口类型并锁存，之后 PSEL/ICHG 用锁存值，不再随 is_pc 抖。
+ * 保留：INT k_work_schedule 防饿死；ICHG 校验重写；先 ICHG 后 PSEL。
  */
 
 #include <zephyr/kernel.h>
@@ -58,6 +60,8 @@ static struct k_work_delayable poll_work;
 static int64_t charge_start_time;
 static bool powered;
 static bool hid_refreshed;
+static bool mode_decided;      /* 接口判定已锁存 */
+static bool is_pc_latched;     /* 锁存的接口类型 */
 
 static struct owlet_charger_state_changed charger_ev;
 
@@ -195,9 +199,16 @@ static void poll_handler(struct k_work *work) {
     bq25601_clear_faults();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
-    bool is_pc = zmk_usb_is_hid_ready();
+    bool is_pc_raw = zmk_usb_is_hid_ready();
 
-    if (is_pc || elapsed_ms >= OWLET_FIRST_POLL_DELAY_MS) {
+    /* 插入 2s 后判定一次并锁存，之后不再随 is_pc 抖 */
+    if (!mode_decided && (is_pc_raw || elapsed_ms >= OWLET_FIRST_POLL_DELAY_MS)) {
+        is_pc_latched = is_pc_raw;
+        mode_decided = true;
+    }
+
+    if (mode_decided) {
+        bool is_pc = is_pc_latched;
         uint16_t target_iindpm = is_pc ? OWLET_IINDPM_PC_MA : OWLET_IINDPM_CHARGER_MA;
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
@@ -231,7 +242,6 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
 
-    /* live 回读四个关键寄存器，抓跳变 */
     bq_read_retry(BQ25601_REG00, &charger_ev.dbg_reg00);
     bq_read_retry(BQ25601_REG01, &charger_ev.dbg_reg01);
     bq_read_retry(BQ25601_REG02, &charger_ev.dbg_reg02);
@@ -269,6 +279,7 @@ static int usb_switch_cb(const zmk_event_t *eh) {
         if (!powered) {
             powered = true;
             hid_refreshed = false;
+            mode_decided = false;
             charge_start_time = k_uptime_get();
 
             psel_set_charger(false);
@@ -283,6 +294,7 @@ static int usb_switch_cb(const zmk_event_t *eh) {
     } else {
         powered = false;
         hid_refreshed = false;
+        mode_decided = false;
         k_work_cancel_delayable(&poll_work);
         psel_set_charger(false);
         memset(&charger_ev, 0, sizeof(charger_ev));
