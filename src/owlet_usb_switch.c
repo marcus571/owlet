@@ -2,11 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-01（恢复稳定基线）：新板 PSEL 网自激（MOSFET 栅极未稳住/引脚错），
- *   与固件无关。固件暂放弃驱动 PSEL：psel GPIO 设高阻，栅极由 100k 下拉保持
- *   关断 → PSEL 靠 10k 上拉=静态高=500mA 档，恢复第一块板的稳定基线。
- *   电流仍按锁存模式写 ICHG（输入被 PSEL 高限 500）。1.2A 待 MOSFET 硬件修复后
- *   再启用 PSEL 驱动。保留：接口 2s 锁存、INT k_work_schedule 防饿死。
+ * 2026-12-01（强制启用充电）：CHRG_STAT=00+电流<100+REG09=00 = 充电被禁用
+ *   （EN_HIZ=1 / CHG_CONFIG=0 / ICHG=0 锁存）。每轮强制：清 REG00 EN_HIZ、
+ *   置 REG01 CHG_CONFIG=1(清OTG)、写 ICHG；读-改-写不再保留禁用位。
+ *   PSEL 暂高阻（靠 10k 上拉=静态高=500mA 基线）；1.2A 待 MOSFET 硬件修复。
+ *   保留：接口 2s 锁存、INT k_work_schedule 防饿死。
  */
 
 #include <zephyr/kernel.h>
@@ -38,6 +38,9 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define BQ25601_REG0A          0x0A
 
 #define REG00_IINDPM_MASK      0x1F
+#define REG00_EN_HIZ           BIT(7)
+#define REG01_CHG_CONFIG       BIT(4)
+#define REG01_OTG_CONFIG       BIT(5)
 #define REG02_ICHG_MASK        0x3F
 
 #define MAX17048_ADDR          0x36
@@ -46,6 +49,9 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_FIRST_POLL_DELAY_MS  2000
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
+
+#define OWLET_IINDPM_CHARGER_MA 2400
+#define OWLET_IINDPM_PC_MA      500
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -95,6 +101,22 @@ static void bq25601_init_regs(void) {
     }
 }
 
+/* 强制启用充电：清 HIZ、置 CHG_CONFIG、清 OTG */
+static void bq25601_force_enable(void) {
+    uint8_t val;
+    if (bq_read_reg(BQ25601_REG00, &val) == 0) {
+        if (val & REG00_EN_HIZ) {
+            bq_write_reg(BQ25601_REG00, (uint8_t)(val & ~REG00_EN_HIZ));
+        }
+    }
+    if (bq_read_reg(BQ25601_REG01, &val) == 0) {
+        uint8_t want = (uint8_t)((val | REG01_CHG_CONFIG) & ~REG01_OTG_CONFIG);
+        if (want != val) {
+            bq_write_reg(BQ25601_REG01, want);
+        }
+    }
+}
+
 static uint16_t ichg_round_to_step(uint16_t ma) {
     uint16_t code = (ma + 30) / 60;
     if (code > 50) {
@@ -119,6 +141,26 @@ static void write_ichg_ma(uint16_t ma) {
             code = 50;
         }
         bq_write_reg(BQ25601_REG02, (val & ~REG02_ICHG_MASK) | code);
+    }
+}
+
+static uint16_t read_iindpm_actual_ma(void) {
+    uint8_t val;
+    if (bq_read_retry(BQ25601_REG00, &val) == 0) {
+        return (uint16_t)((val & REG00_IINDPM_MASK) + 1) * 100;
+    }
+    return 0;
+}
+
+static void write_iindpm_ma(uint16_t ma) {
+    uint8_t val;
+    if (bq_read_retry(BQ25601_REG00, &val) == 0) {
+        uint16_t code = (ma > 100) ? ((ma - 100) / 100) : 0;
+        if (code > 31) {
+            code = 31;
+        }
+        /* 清 HIZ + 写 IINDPM */
+        bq_write_reg(BQ25601_REG00, (val & ~(REG00_IINDPM_MASK | REG00_EN_HIZ)) | code);
     }
 }
 
@@ -180,11 +222,19 @@ static void poll_handler(struct k_work *work) {
         mode_decided = true;
     }
 
+    /* 每轮强制启用充电，排除锁存禁用态 */
+    bq25601_force_enable();
+
     if (mode_decided) {
         bool is_pc = is_pc_latched;
+        uint16_t target_iindpm = is_pc ? OWLET_IINDPM_PC_MA : OWLET_IINDPM_CHARGER_MA;
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
+        uint16_t cur_iindpm = read_iindpm_actual_ma();
+        if (cur_iindpm != target_iindpm) {
+            write_iindpm_ma(target_iindpm);
+        }
         uint16_t cur_ichg = read_ichg_actual_ma();
         if (cur_ichg != target_ichg) {
             write_ichg_ma(target_ichg);
@@ -284,8 +334,9 @@ static int owlet_usb_switch_init(void) {
     }
 
     bq25601_init_regs();
+    bq25601_force_enable();
 
-    /* 暂不驱动 PSEL：高阻，栅极由 100k 下拉保持关断 → PSEL 靠 10k 上拉=静态高 */
+    /* 暂不驱动 PSEL：高阻，栅极 100k 下拉保持关断 → PSEL 靠 10k 上拉=静态高 */
     gpio_pin_configure_dt(&psel_ctl, GPIO_INPUT);
 
     gpio_pin_configure_dt(&charger_int, GPIO_INPUT | GPIO_PULL_UP);
