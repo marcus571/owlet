@@ -2,11 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-01（强制启用充电）：CHRG_STAT=00+电流<100+REG09=00 = 充电被禁用
- *   （EN_HIZ=1 / CHG_CONFIG=0 / ICHG=0 锁存）。每轮强制：清 REG00 EN_HIZ、
- *   置 REG01 CHG_CONFIG=1(清OTG)、写 ICHG；读-改-写不再保留禁用位。
- *   PSEL 暂高阻（靠 10k 上拉=静态高=500mA 基线）；1.2A 待 MOSFET 硬件修复。
- *   保留：接口 2s 锁存、INT k_work_schedule 防饿死。
+ * 2026-12-01（诊断 v4）：FST↔IDLE 循环、REG09=00、两块板相同→固件回归。
+ *   加抓 REG04(VREG) 排查"VREG 被写低→充一下判满停→再充"循环。
+ *   保留：每轮强制清 HIZ/置 CHG_CONFIG/写 ICHG；接口 2s 锁存；PSEL 高阻基线；
+ *   INT k_work_schedule 防饿死。
  */
 
 #include <zephyr/kernel.h>
@@ -32,6 +31,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define BQ25601_REG00          0x00
 #define BQ25601_REG01          0x01
 #define BQ25601_REG02          0x02
+#define BQ25601_REG04          0x04
 #define BQ25601_REG05          0x05
 #define BQ25601_REG08          0x08
 #define BQ25601_REG09          0x09
@@ -101,7 +101,6 @@ static void bq25601_init_regs(void) {
     }
 }
 
-/* 强制启用充电：清 HIZ、置 CHG_CONFIG、清 OTG */
 static void bq25601_force_enable(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG00, &val) == 0) {
@@ -159,7 +158,6 @@ static void write_iindpm_ma(uint16_t ma) {
         if (code > 31) {
             code = 31;
         }
-        /* 清 HIZ + 写 IINDPM */
         bq_write_reg(BQ25601_REG00, (val & ~(REG00_IINDPM_MASK | REG00_EN_HIZ)) | code);
     }
 }
@@ -222,7 +220,6 @@ static void poll_handler(struct k_work *work) {
         mode_decided = true;
     }
 
-    /* 每轮强制启用充电，排除锁存禁用态 */
     bq25601_force_enable();
 
     if (mode_decided) {
@@ -258,6 +255,7 @@ static void poll_handler(struct k_work *work) {
     bq_read_retry(BQ25601_REG00, &charger_ev.dbg_reg00);
     bq_read_retry(BQ25601_REG01, &charger_ev.dbg_reg01);
     bq_read_retry(BQ25601_REG02, &charger_ev.dbg_reg02);
+    bq_read_retry(BQ25601_REG04, &charger_ev.dbg_reg04);
     bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
 
     raise_owlet_charger_state_changed(charger_ev);
@@ -336,7 +334,6 @@ static int owlet_usb_switch_init(void) {
     bq25601_init_regs();
     bq25601_force_enable();
 
-    /* 暂不驱动 PSEL：高阻，栅极 100k 下拉保持关断 → PSEL 靠 10k 上拉=静态高 */
     gpio_pin_configure_dt(&psel_ctl, GPIO_INPUT);
 
     gpio_pin_configure_dt(&charger_int, GPIO_INPUT | GPIO_PULL_UP);
