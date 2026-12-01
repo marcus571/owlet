@@ -2,11 +2,16 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-01（稳定基线+正常屏）：输入路径实测只能稳定带 ~500mA，PSEL 低(2400)
- *   会振荡。故 PSEL 恒高（MOSFET 关，psel GPIO 恒低），IINDPM 恒 500；
- *   ICHG 按接口写 600/1200（电池目标）。电池侧电流≈577mA(略>500)，输入侧≈500。
- *   >500 输入需修输入路径硬件后再启用 PSEL 低。
- *   保留：接口2s锁存、强制清HIZ/置CHG_CONFIG/写ICHG、INT防饿死。
+ * 2026-11-23（终版）：PSEL 硬件方案落地，删除全部排查补丁
+ *   （WD_RST/host 模式、IINDET_EN、OVP 抬阈值、IINDPM 写入、诊断回读）。
+ *   电流控制两条线：
+ *   - ICHG(REG02) 设电池充电电流，写入有效，每轮校验、漂移即重写；
+ *   - psel-gpios 选输入上限档：高=2.4A（充电器），低=500mA（电脑/默认）。
+ *   int-gpios 与 psel-gpios 均为 binding 必选属性（电源小板固定引出，
+ *   接哪个 GPIO 由键盘 shield 声明），驱动无条件使用，漏声明编译期报错。
+ *   顺序保证：先写 ICHG 再拉高 PSEL，避免"限流放开而 ICHG 仍为默认"的瞬态。
+ *   保留：UNK 判定窗口、HID 快速刷新、INT 即时刷新、15s 轮询、
+ *   REG09 双读清故障、REG0A 屏蔽 DPM、芯片看门狗关闭、热标志、拔线清零。
  */
 
 #include <zephyr/kernel.h>
@@ -30,7 +35,6 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define BQ25601_NODE           DT_NODELABEL(bq25601)
 #define BQ25601_ADDR           CONFIG_OWLET_CHARGER_I2C_ADDR
 #define BQ25601_REG00          0x00
-#define BQ25601_REG01          0x01
 #define BQ25601_REG02          0x02
 #define BQ25601_REG05          0x05
 #define BQ25601_REG08          0x08
@@ -38,9 +42,6 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define BQ25601_REG0A          0x0A
 
 #define REG00_IINDPM_MASK      0x1F
-#define REG00_EN_HIZ           BIT(7)
-#define REG01_CHG_CONFIG       BIT(4)
-#define REG01_OTG_CONFIG       BIT(5)
 #define REG02_ICHG_MASK        0x3F
 
 #define MAX17048_ADDR          0x36
@@ -50,11 +51,9 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-/* 输入路径稳定上限；修好硬件后再上调并启用 PSEL 低 */
-#define OWLET_IINDPM_SAFE_MA    500
-
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
+/* 两个必选控制脚：binding 保证存在，引脚由键盘 shield 声明 */
 static const struct gpio_dt_spec psel_ctl = GPIO_DT_SPEC_GET(BQ25601_NODE, psel_gpios);
 static const struct gpio_dt_spec charger_int = GPIO_DT_SPEC_GET(BQ25601_NODE, int_gpios);
 static struct gpio_callback charger_int_cb;
@@ -63,8 +62,6 @@ static struct k_work_delayable poll_work;
 static int64_t charge_start_time;
 static bool powered;
 static bool hid_refreshed;
-static bool mode_decided;
-static bool is_pc_latched;
 
 static struct owlet_charger_state_changed charger_ev;
 
@@ -76,43 +73,22 @@ static int bq_write_reg(uint8_t reg, uint8_t val) {
     return i2c_reg_write_byte(i2c_dev, BQ25601_ADDR, reg, val);
 }
 
-static void bq25601_init_regs(void);
-
-static int bq_read_retry(uint8_t reg, uint8_t *val) {
-    for (int i = 0; i < 3; i++) {
-        if (bq_read_reg(reg, val) == 0) {
-            return 0;
-        }
-        k_msleep(2);
-    }
-    bq25601_init_regs();
-    return bq_read_reg(reg, val);
+/* PSEL 档位：true=充电器档(2.4A)，false=电脑档/安全默认(500mA) */
+static void psel_set_charger(bool charger) {
+    gpio_pin_set_dt(&psel_ctl, charger ? 1 : 0);
 }
 
 static void bq25601_init_regs(void) {
     uint8_t val;
+    /* 关芯片看门狗，防止寄存器被周期性打回默认 */
     if (bq_read_reg(BQ25601_REG05, &val) == 0) {
         val &= ~(BIT(5) | BIT(4));
         bq_write_reg(BQ25601_REG05, val);
     }
+    /* 屏蔽 VINDPM/IINDPM 中断，避免 DPM 期间 INT 频繁触发 */
     if (bq_read_reg(BQ25601_REG0A, &val) == 0) {
         val |= BIT(1) | BIT(0);
         bq_write_reg(BQ25601_REG0A, val);
-    }
-}
-
-static void bq25601_force_enable(void) {
-    uint8_t val;
-    if (bq_read_reg(BQ25601_REG00, &val) == 0) {
-        if (val & REG00_EN_HIZ) {
-            bq_write_reg(BQ25601_REG00, (uint8_t)(val & ~REG00_EN_HIZ));
-        }
-    }
-    if (bq_read_reg(BQ25601_REG01, &val) == 0) {
-        uint8_t want = (uint8_t)((val | REG01_CHG_CONFIG) & ~REG01_OTG_CONFIG);
-        if (want != val) {
-            bq_write_reg(BQ25601_REG01, want);
-        }
     }
 }
 
@@ -126,7 +102,7 @@ static uint16_t ichg_round_to_step(uint16_t ma) {
 
 static uint16_t read_ichg_actual_ma(void) {
     uint8_t val;
-    if (bq_read_retry(BQ25601_REG02, &val) == 0) {
+    if (bq_read_reg(BQ25601_REG02, &val) == 0) {
         return (uint16_t)(val & REG02_ICHG_MASK) * 60;
     }
     return 0;
@@ -134,7 +110,7 @@ static uint16_t read_ichg_actual_ma(void) {
 
 static void write_ichg_ma(uint16_t ma) {
     uint8_t val;
-    if (bq_read_retry(BQ25601_REG02, &val) == 0) {
+    if (bq_read_reg(BQ25601_REG02, &val) == 0) {
         uint16_t code = ma / 60;
         if (code > 50) {
             code = 50;
@@ -143,28 +119,18 @@ static void write_ichg_ma(uint16_t ma) {
     }
 }
 
+/* UNK 阶段显示用：回读芯片当前输入限流（PSEL 默认值） */
 static uint16_t read_iindpm_actual_ma(void) {
     uint8_t val;
-    if (bq_read_retry(BQ25601_REG00, &val) == 0) {
+    if (bq_read_reg(BQ25601_REG00, &val) == 0) {
         return (uint16_t)((val & REG00_IINDPM_MASK) + 1) * 100;
     }
     return 0;
 }
 
-static void write_iindpm_ma(uint16_t ma) {
-    uint8_t val;
-    if (bq_read_retry(BQ25601_REG00, &val) == 0) {
-        uint16_t code = (ma > 100) ? ((ma - 100) / 100) : 0;
-        if (code > 31) {
-            code = 31;
-        }
-        bq_write_reg(BQ25601_REG00, (val & ~(REG00_IINDPM_MASK | REG00_EN_HIZ)) | code);
-    }
-}
-
 static uint8_t read_chrg_stat(void) {
     uint8_t val;
-    if (bq_read_retry(BQ25601_REG08, &val) == 0) {
+    if (bq_read_reg(BQ25601_REG08, &val) == 0) {
         return (val >> 3) & 0x03;
     }
     return 0;
@@ -172,7 +138,7 @@ static uint8_t read_chrg_stat(void) {
 
 static uint8_t read_therm_stat(void) {
     uint8_t val;
-    if (bq_read_retry(BQ25601_REG08, &val) == 0) {
+    if (bq_read_reg(BQ25601_REG08, &val) == 0) {
         return (val >> 1) & 0x01;
     }
     return 0;
@@ -209,39 +175,31 @@ static void poll_handler(struct k_work *work) {
     bq25601_clear_faults();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
-    bool is_pc_raw = zmk_usb_is_hid_ready();
+    bool is_pc = zmk_usb_is_hid_ready();
 
-    if (!mode_decided && (is_pc_raw || elapsed_ms >= OWLET_FIRST_POLL_DELAY_MS)) {
-        is_pc_latched = is_pc_raw;
-        mode_decided = true;
-    }
-
-    bq25601_force_enable();
-
-    if (mode_decided) {
-        bool is_pc = is_pc_latched;
+    if (is_pc || elapsed_ms >= OWLET_FIRST_POLL_DELAY_MS) {
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
-        /* PSEL 恒高（MOSFET 关）：psel GPIO 恒低，输入限 500 保稳定 */
-        gpio_pin_set_dt(&psel_ctl, 0);
-
-        uint16_t cur_iindpm = read_iindpm_actual_ma();
-        if (cur_iindpm != OWLET_IINDPM_SAFE_MA) {
-            write_iindpm_ma(OWLET_IINDPM_SAFE_MA);
-        }
+        /* 每轮校验 ICHG，漂移即重写（ICHG 写入有效，不受 PSEL 影响） */
         uint16_t cur_ichg = read_ichg_actual_ma();
         if (cur_ichg != target_ichg) {
             write_ichg_ma(target_ichg);
             cur_ichg = read_ichg_actual_ma();
         }
 
+        /* 先 ICHG 后 PSEL：充电器档放开输入上限前，电池电流目标已就位 */
+        psel_set_charger(!is_pc);
+
         charger_ev.vbus_stat = is_pc ? 1 : 3;
         charger_ev.ichg_ma = (cur_ichg != 0) ? cur_ichg : target_ichg;
     } else {
-        gpio_pin_set_dt(&psel_ctl, 0);
+        /* 判定窗口内：PSEL 保持安全档(500mA)，显示 UNK + 芯片实际输入限流 */
+        uint16_t actual_iindpm = read_iindpm_actual_ma();
         charger_ev.vbus_stat = 0;
-        charger_ev.ichg_ma = CONFIG_OWLET_CHARGER_DEFAULT_ICHG_MA;
+        charger_ev.ichg_ma = (actual_iindpm != 0)
+                                 ? actual_iindpm
+                                 : CONFIG_OWLET_CHARGER_DEFAULT_ICHG_MA;
     }
 
     charger_ev.is_charging = true;
@@ -255,11 +213,15 @@ static void poll_handler(struct k_work *work) {
 }
 
 static void publish_initial_state(void) {
+    uint16_t actual_iindpm = read_iindpm_actual_ma();
+
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
     charger_ev.chrg_stat = read_chrg_stat();
     charger_ev.therm_stat = read_therm_stat();
-    charger_ev.ichg_ma = CONFIG_OWLET_CHARGER_DEFAULT_ICHG_MA;
+    charger_ev.ichg_ma = (actual_iindpm != 0)
+                             ? actual_iindpm
+                             : CONFIG_OWLET_CHARGER_DEFAULT_ICHG_MA;
     charger_ev.battery_soc = read_battery_soc();
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = 0;
@@ -275,10 +237,9 @@ static int usb_switch_cb(const zmk_event_t *eh) {
         if (!powered) {
             powered = true;
             hid_refreshed = false;
-            mode_decided = false;
             charge_start_time = k_uptime_get();
 
-            gpio_pin_set_dt(&psel_ctl, 0);
+            psel_set_charger(false); /* 上电先回安全档 */
             publish_initial_state();
             k_work_reschedule(&poll_work, K_MSEC(OWLET_FIRST_POLL_DELAY_MS));
         }
@@ -290,9 +251,8 @@ static int usb_switch_cb(const zmk_event_t *eh) {
     } else {
         powered = false;
         hid_refreshed = false;
-        mode_decided = false;
         k_work_cancel_delayable(&poll_work);
-        gpio_pin_set_dt(&psel_ctl, 0);
+        psel_set_charger(false); /* 拔线回安全档 */
         memset(&charger_ev, 0, sizeof(charger_ev));
         raise_owlet_charger_state_changed(charger_ev);
     }
@@ -302,6 +262,9 @@ static int usb_switch_cb(const zmk_event_t *eh) {
 ZMK_LISTENER(owlet_usb_switch, usb_switch_cb);
 ZMK_SUBSCRIPTION(owlet_usb_switch, zmk_usb_conn_state_changed);
 
+/* BQ25601 INT：开漏低有效 256us 脉冲。
+ * 触发源：输入源识别 / 电源接入与移除 / 充电完成 / 故障（DPM 已屏蔽）。
+ * ISR 中仅安排一次快速刷新，I2C 读取在工作队列中完成。 */
 static void charger_int_isr(const struct device *dev, struct gpio_callback *cb,
                             uint32_t pins) {
     ARG_UNUSED(dev);
@@ -309,7 +272,7 @@ static void charger_int_isr(const struct device *dev, struct gpio_callback *cb,
     ARG_UNUSED(pins);
 
     if (powered) {
-        k_work_schedule(&poll_work, K_MSEC(OWLET_INT_REFRESH_DELAY_MS));
+        k_work_reschedule(&poll_work, K_MSEC(OWLET_INT_REFRESH_DELAY_MS));
     }
 }
 
@@ -322,11 +285,11 @@ static int owlet_usb_switch_init(void) {
     }
 
     bq25601_init_regs();
-    bq25601_force_enable();
 
-    /* PSEL 恒高基线：psel GPIO 输出低，MOSFET 关 */
+    /* PSEL 初始输出低 = MOSFET 关断 = PSEL 高 = 500mA 安全档 */
     gpio_pin_configure_dt(&psel_ctl, GPIO_OUTPUT_INACTIVE);
 
+    /* INT 输入上拉 + 下降沿中断 */
     gpio_pin_configure_dt(&charger_int, GPIO_INPUT | GPIO_PULL_UP);
     gpio_init_callback(&charger_int_cb, charger_int_isr, BIT(charger_int.pin));
     gpio_add_callback(charger_int.port, &charger_int_cb);
