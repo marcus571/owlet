@@ -1,6 +1,9 @@
 /*
  * owlet_0 键位映射文件
  * 路径：boards/shields/owlet_0/owlet_0.keymap
+ *
+ * 2026-12-01：&sys_reset 放 Fn 层第一行第二格（默认层 CAPS 键位），
+ *   操作=按住 Fn + 按 CAPS 键复位 MCU（用于清卡死状态，免插 J-Link）。
  */
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/keys.h>
@@ -30,7 +33,7 @@
 
         fn_layer {
             bindings = <
-                &sys_reset    &trans          &trans          &trans
+                &trans        &sys_reset      &trans          &trans
                 &rgb_ug RGB_SAD &rgb_ug RGB_SAI &rgb_ug RGB_HUD &rgb_ug RGB_HUI
                 &screen_swap  &rgb_ug RGB_TOG &bt BT_CLR_ALL  &bootloader
             >;
