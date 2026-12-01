@@ -6,6 +6,9 @@
  *   把 poll_work 重推 100ms；BQ 故障环连续 INT 时 poll 永远被推迟不运行
  *   （Time 冻 0、永远 UNK、不写电流）。改 k_work_schedule：仅在未排期时排，
  *   不推后已排期项，INT 再密也饿不死 poll。
+ * 2026-12-01（故障码上屏）：poll/初始态读 REG09 存 dbg_reg09，供充电屏显示，
+ *   定位充电反复挂起的故障类型（输入/温度/电池/看门狗）。
+ * 电流控制两条线：ICHG(REG02) 每轮校验重写 + psel-gpios 两档；先电流后 PSEL。
  */
 
 #include <zephyr/kernel.h>
@@ -71,6 +74,7 @@ static int bq_write_reg(uint8_t reg, uint8_t val) {
 
 static void bq25601_init_regs(void);
 
+/* 带重试的读：失败重试 3 次，仍失败则重新初始化芯片再试一次 */
 static int bq_read_retry(uint8_t reg, uint8_t *val) {
     for (int i = 0; i < 3; i++) {
         if (bq_read_reg(reg, val) == 0) {
@@ -133,6 +137,7 @@ static uint16_t read_iindpm_actual_ma(void) {
     return 0;
 }
 
+/* 显式写输入上限：host 模式下 PSEL 不自动改 IINDPM，必须软件写 */
 static void write_iindpm_ma(uint16_t ma) {
     uint8_t val;
     if (bq_read_retry(BQ25601_REG00, &val) == 0) {
@@ -198,6 +203,7 @@ static void poll_handler(struct k_work *work) {
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
+        /* 每轮校验上限与电池电流，漂移即重写 */
         uint16_t cur_iindpm = read_iindpm_actual_ma();
         if (cur_iindpm != target_iindpm) {
             write_iindpm_ma(target_iindpm);
@@ -208,6 +214,7 @@ static void poll_handler(struct k_work *work) {
             cur_ichg = read_ichg_actual_ma();
         }
 
+        /* 先上限+电池电流，再 PSEL */
         psel_set_charger(!is_pc);
 
         charger_ev.vbus_stat = is_pc ? 1 : 3;
@@ -226,6 +233,7 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_soc = read_battery_soc();
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
+    bq_read_retry(BQ25601_REG09, &charger_ev.dbg_reg09);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
@@ -243,6 +251,7 @@ static void publish_initial_state(void) {
     charger_ev.battery_soc = read_battery_soc();
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = 0;
+    bq_read_retry(BQ25601_REG09, &charger_ev.dbg_reg09);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
