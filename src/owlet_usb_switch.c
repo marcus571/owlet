@@ -2,12 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-01（修复 INT 饿死轮询）：ISR 原用 k_work_reschedule，每个 INT 脉冲
- *   把 poll_work 重推 100ms；BQ 故障环连续 INT 时 poll 永远被推迟不运行
- *   （Time 冻 0、永远 UNK、不写电流）。改 k_work_schedule：仅在未排期时排，
- *   不推后已排期项，INT 再密也饿不死 poll。
- * 2026-12-01（故障码上屏）：poll/初始态读 REG09 存 dbg_reg09，供充电屏显示，
- *   定位充电反复挂起的故障类型（输入/温度/电池/看门狗）。
+ * 2026-12-01（修复 INT 饿死轮询）：ISR 用 k_work_schedule（仅在未排期时排），
+ *   不推后已排期项，避免连续 INT 把 poll_work 无限推迟导致轮询饿死。
+ * 2026-12-01（故障码上屏 v2）：先读 REG09 锁存值存 dbg_reg09 供显示，之后再清；
+ *   旧版先清后读导致瞬态故障被擦成 00，无法定位挂起原因。
  * 电流控制两条线：ICHG(REG02) 每轮校验重写 + psel-gpios 两档；先电流后 PSEL。
  */
 
@@ -165,6 +163,7 @@ static uint8_t read_therm_stat(void) {
     return 0;
 }
 
+/* 清锁存故障（双读）。注意：调用前应先读一次 REG09 留作显示证据。 */
 static void bq25601_clear_faults(void) {
     uint8_t val;
     bq_read_reg(BQ25601_REG09, &val);
@@ -193,6 +192,11 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
+    /* 先读 REG09 锁存值留作显示证据，再清（避免瞬态故障被擦成 00） */
+    uint8_t f09;
+    if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
+        charger_ev.dbg_reg09 = f09;
+    }
     bq25601_clear_faults();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
@@ -233,13 +237,16 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_soc = read_battery_soc();
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
-    bq_read_retry(BQ25601_REG09, &charger_ev.dbg_reg09);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
 
 static void publish_initial_state(void) {
     uint16_t actual_iindpm = read_iindpm_actual_ma();
+    uint8_t f09;
+    if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
+        charger_ev.dbg_reg09 = f09;
+    }
 
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
@@ -251,7 +258,6 @@ static void publish_initial_state(void) {
     charger_ev.battery_soc = read_battery_soc();
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = 0;
-    bq_read_retry(BQ25601_REG09, &charger_ev.dbg_reg09);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
