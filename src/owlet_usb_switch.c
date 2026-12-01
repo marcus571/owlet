@@ -2,11 +2,9 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-01（修复 INT 饿死轮询）：ISR 用 k_work_schedule（仅在未排期时排），
- *   不推后已排期项，避免连续 INT 把 poll_work 无限推迟导致轮询饿死。
- * 2026-12-01（故障码上屏 v2）：先读 REG09 锁存值存 dbg_reg09 供显示，之后再清；
- *   旧版先清后读导致瞬态故障被擦成 00，无法定位挂起原因。
- * 电流控制两条线：ICHG(REG02) 每轮校验重写 + psel-gpios 两档；先电流后 PSEL。
+ * 2026-12-01（诊断 v3）：REG09 恒 00 → 挂起不经过锁存故障；每轮 live 回读
+ *   REG00/01/02/08 上屏，抓"谁把充电关掉又打开"（CHG_CONFIG/ICHG=0/IINDPM/HIZ/PG/VSYS）。
+ * 保留：INT k_work_schedule 防饿死；先读 REG09 再清；ICHG 校验重写 + psel 两档。
  */
 
 #include <zephyr/kernel.h>
@@ -30,6 +28,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define BQ25601_NODE           DT_NODELABEL(bq25601)
 #define BQ25601_ADDR           CONFIG_OWLET_CHARGER_I2C_ADDR
 #define BQ25601_REG00          0x00
+#define BQ25601_REG01          0x01
 #define BQ25601_REG02          0x02
 #define BQ25601_REG05          0x05
 #define BQ25601_REG08          0x08
@@ -72,7 +71,6 @@ static int bq_write_reg(uint8_t reg, uint8_t val) {
 
 static void bq25601_init_regs(void);
 
-/* 带重试的读：失败重试 3 次，仍失败则重新初始化芯片再试一次 */
 static int bq_read_retry(uint8_t reg, uint8_t *val) {
     for (int i = 0; i < 3; i++) {
         if (bq_read_reg(reg, val) == 0) {
@@ -135,7 +133,6 @@ static uint16_t read_iindpm_actual_ma(void) {
     return 0;
 }
 
-/* 显式写输入上限：host 模式下 PSEL 不自动改 IINDPM，必须软件写 */
 static void write_iindpm_ma(uint16_t ma) {
     uint8_t val;
     if (bq_read_retry(BQ25601_REG00, &val) == 0) {
@@ -163,7 +160,6 @@ static uint8_t read_therm_stat(void) {
     return 0;
 }
 
-/* 清锁存故障（双读）。注意：调用前应先读一次 REG09 留作显示证据。 */
 static void bq25601_clear_faults(void) {
     uint8_t val;
     bq_read_reg(BQ25601_REG09, &val);
@@ -192,7 +188,6 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
-    /* 先读 REG09 锁存值留作显示证据，再清（避免瞬态故障被擦成 00） */
     uint8_t f09;
     if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
         charger_ev.dbg_reg09 = f09;
@@ -207,7 +202,6 @@ static void poll_handler(struct k_work *work) {
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
-        /* 每轮校验上限与电池电流，漂移即重写 */
         uint16_t cur_iindpm = read_iindpm_actual_ma();
         if (cur_iindpm != target_iindpm) {
             write_iindpm_ma(target_iindpm);
@@ -218,7 +212,6 @@ static void poll_handler(struct k_work *work) {
             cur_ichg = read_ichg_actual_ma();
         }
 
-        /* 先上限+电池电流，再 PSEL */
         psel_set_charger(!is_pc);
 
         charger_ev.vbus_stat = is_pc ? 1 : 3;
@@ -237,6 +230,12 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_soc = read_battery_soc();
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
+
+    /* live 回读四个关键寄存器，抓跳变 */
+    bq_read_retry(BQ25601_REG00, &charger_ev.dbg_reg00);
+    bq_read_retry(BQ25601_REG01, &charger_ev.dbg_reg01);
+    bq_read_retry(BQ25601_REG02, &charger_ev.dbg_reg02);
+    bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
@@ -295,8 +294,6 @@ static int usb_switch_cb(const zmk_event_t *eh) {
 ZMK_LISTENER(owlet_usb_switch, usb_switch_cb);
 ZMK_SUBSCRIPTION(owlet_usb_switch, zmk_usb_conn_state_changed);
 
-/* INT ISR：用 k_work_schedule（仅在未排期时排），不推后已排期项，
- * 避免连续 INT 把 poll_work 无限推迟导致轮询饿死。 */
 static void charger_int_isr(const struct device *dev, struct gpio_callback *cb,
                             uint32_t pins) {
     ARG_UNUSED(dev);
