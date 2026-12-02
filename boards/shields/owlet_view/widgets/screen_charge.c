@@ -1,7 +1,8 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-02：正式充电屏。左 Type/Set/Chg；右 SOC/VBAT/Time。
+// 2026-12-02：正式充电屏（撤诊断字段）。左 Type/Set/Chg；右 SOC/VBAT/Time。
 //   Set <1A 显示 mA、>=1A 显示 A 一位小数；Time <1h 只 m、h/m 去前导 0。
+//   Chg 行末尾 T = 芯片热调节降流中。单行≤10字符。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
