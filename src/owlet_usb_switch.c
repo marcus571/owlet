@@ -2,10 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（终版：拆TVS+抬IINDPM避DPM）：根因=两不稳定源叠加：TVS 5.5V 误钳位
- *   (已拆) + IINDPM500 的 DPM 环被总电流顶到即振荡。充电器 IINDPM2400/ICHG1200
- *   避开 DPM 上 1.2A；USB IINDPM500/ICHG600 钳流。保留 host+关看门狗+清BATFET_DIS+
- *   强制使能、MOSFET 恒开、读失败仅重试、接口2s锁存。
+ * 2026-12-02（稳定 interim + 电流仅配置控制）：源码不再硬编码任何电流值，
+ *   ICHG/IINDPM 全部读 Kconfig（config/owlet.conf 或 shield conf 覆盖）。
+ *   全局默认 SDP 500/500、DCP 2400/1200；owlet_0 shield 覆盖 DCP 500/500。
+ *   保留：host(WD_RST 一次+关看门狗每轮)、清 BATFET_DIS、强制 CHG_CONFIG/清 HIZ、
+ *   接口 2s 锁存、MOSFET 恒开、INT k_work_schedule 防饿死、读失败仅重试。
  */
 
 #include <zephyr/kernel.h>
@@ -52,9 +53,6 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_FIRST_POLL_DELAY_MS  2000
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
-
-#define OWLET_IINDPM_CHARGER_MA 2400
-#define OWLET_IINDPM_PC_MA      500
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -236,7 +234,9 @@ static void poll_handler(struct k_work *work) {
 
     if (mode_decided) {
         bool is_pc = is_pc_latched;
-        uint16_t target_iindpm = is_pc ? OWLET_IINDPM_PC_MA : OWLET_IINDPM_CHARGER_MA;
+        /* 电流全部来自配置，源码无硬编码 */
+        uint16_t target_iindpm = is_pc ? CONFIG_OWLET_CHARGER_SDP_IINDPM_MA
+                                       : CONFIG_OWLET_CHARGER_DCP_IINDPM_MA;
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
