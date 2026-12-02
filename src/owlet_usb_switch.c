@@ -2,10 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（确认输入跌落）：R9=00 排除故障/看门狗；R0=0B host 稳定；切换伴
- *   PG=0(0x60)/VSYS=1(0x65)=输入带载跌落→输入路径硬件上限~500。加读 REG0A
- *   (VINDPM/IINDPM/VBUS_GD) 确认。保留每轮关看门狗、host、IINDPM1200/500、
- *   MOSFET 恒开、ICHG 600/1200、REG09 单读不盲清。
+ * 2026-12-02（800mA 对照）：输入 DPM/电池回路/故障/看门狗/固件写入均已排除
+ *   (RA=83 无 DPM；BAT=VDDH=4.02 无压差；R9=00；R0=0B host 稳)。
+ *   充电器 ICHG 1200→800 做对照：稳则电流阈值相关，仍振荡则与设定无关。
+ *   保留：host+每轮关看门狗、IINDPM1200/500、MOSFET 恒开、REG09 单读、R0/R8/RA 回读。
  */
 
 #include <zephyr/kernel.h>
@@ -53,6 +53,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 
 #define OWLET_IINDPM_CHARGER_MA 1200
 #define OWLET_IINDPM_PC_MA      500
+#define OWLET_ICHG_CHARGER_MA   800
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -229,7 +230,7 @@ static void poll_handler(struct k_work *work) {
         bool is_pc = is_pc_latched;
         uint16_t target_iindpm = is_pc ? OWLET_IINDPM_PC_MA : OWLET_IINDPM_CHARGER_MA;
         uint16_t target_ichg = ichg_round_to_step(
-            is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
+            is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : OWLET_ICHG_CHARGER_MA);
 
         uint16_t cur_iindpm = read_iindpm_actual_ma();
         if (cur_iindpm != target_iindpm) {
