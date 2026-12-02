@@ -1,8 +1,8 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-02（临时诊断屏）：左 Type/Set/Chg 不变；右改 R0/R8/R9 寄存器 hex。
-//   R0=REG00(IINDPM/HIZ)：17=2400、04=500；R8=REG08(充电阶段/PG/VSYS)；R9=REG09(故障)。
-//   定位后改回 SOC/VBAT/Time。
+// 2026-12-02（临时诊断屏）：左 Type/Set/Chg；右 R0/R8/RA。
+//   RA=REG0A：bit7 VBUS_GD / bit6 VINDPM_STAT / bit5 IINDPM_STAT。
+//   IDLE 时若 RA bit6=1 → 输入电压限流生效=输入带载跌落(硬件路径)。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -55,6 +55,6 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     snprintf(text, sizeof(text), "R8:%02X", state->dbg_reg08);
     lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "R9:%02X", state->dbg_reg09);
+    snprintf(text, sizeof(text), "RA:%02X", state->dbg_reg0A);
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
