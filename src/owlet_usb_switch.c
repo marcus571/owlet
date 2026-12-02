@@ -2,10 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（手册纠正：00=充电禁用）：禁用源剩 CE脚高 / BATFET_DIS=1(过流置位)。
- *   每轮清 REG07[5] BATFET_DIS（候选修复）；上屏 R1(CHG_CONFIG)/R7/R8。
- *   保留：host+每轮关看门狗、强制 CHG_CONFIG=1/清HIZ、IINDPM1200/500、
- *   ICHG 800/600、MOSFET 恒开、REG09 单读。
+ * 2026-12-02（抓清除前 R7）：CE 接地排除 CE；上版 R7 为清除后值无意义。
+ *   改读清除 BATFET_DIS 之前的原始 REG07：若 IDLE 时 bit5=1 → BATFET 过流反复
+ *   置位=电池回路瞬态大电流(硬件)；若 bit5=0 → 排除过流另查。
+ *   保留：host+每轮关看门狗、强制 CHG_CONFIG/清HIZ、每轮清 BATFET_DIS、
+ *   IINDPM1200/500、ICHG 800/600、MOSFET 恒开、REG09 单读。
  */
 
 #include <zephyr/kernel.h>
@@ -102,7 +103,6 @@ static void bq25601_keep_host(void) {
     }
 }
 
-/* 过流/短路会置 BATFET_DIS=1 禁用充电；每轮清除 */
 static void bq25601_clear_batfet_dis(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG07, &val) == 0) {
@@ -226,6 +226,8 @@ static void poll_handler(struct k_work *work) {
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
     bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
+    /* 先读清除前的原始 REG07（抓 BATFET_DIS 过流置位证据），再清 */
+    bq_read_reg(BQ25601_REG07, &charger_ev.dbg_reg07);
     bq25601_keep_host();
     bq25601_clear_batfet_dis();
 
@@ -271,7 +273,6 @@ static void poll_handler(struct k_work *work) {
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
 
     bq_read_retry(BQ25601_REG01, &charger_ev.dbg_reg01);
-    bq_read_retry(BQ25601_REG07, &charger_ev.dbg_reg07);
     bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
 
     raise_owlet_charger_state_changed(charger_ev);
@@ -279,6 +280,7 @@ static void poll_handler(struct k_work *work) {
 
 static void publish_initial_state(void) {
     bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
+    bq_read_reg(BQ25601_REG07, &charger_ev.dbg_reg07);
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
     charger_ev.chrg_stat = read_chrg_stat();
