@@ -1,7 +1,6 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-01：撤调试字段，恢复正式充电屏。
-//   左: Type / Set / Time；右: SOC / Chg(+T) / VBAT。单行≤10字符。
+// 2026-12-02：布局调整。左: Type / Set / Chg；右: SOC / VBAT / Time。单行≤10字符。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -29,13 +28,6 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     snprintf(text, sizeof(text), "Set:%u", state->ichg_ma);
     lv_canvas_draw_text(canvas, 4, 28, 76, &label_dsc, text);
 
-    uint32_t s = state->charge_duration_s;
-    snprintf(text, sizeof(text), "Time:%uh%02um", (unsigned)(s / 3600), (unsigned)((s / 60) % 60));
-    lv_canvas_draw_text(canvas, 4, 48, 76, &label_dsc, text);
-
-    snprintf(text, sizeof(text), "SOC:%u%%", state->battery_soc);
-    lv_canvas_draw_text(canvas, 84, 8, 76, &label_dsc, text);
-
     const char *chg = "IDLE";
     switch (state->chrg_stat) {
     case 1: chg = "PRE"; break;
@@ -48,9 +40,16 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     } else {
         snprintf(text, sizeof(text), "Chg:%s", chg);
     }
-    lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
+    lv_canvas_draw_text(canvas, 4, 48, 76, &label_dsc, text);
+
+    snprintf(text, sizeof(text), "SOC:%u%%", state->battery_soc);
+    lv_canvas_draw_text(canvas, 84, 8, 76, &label_dsc, text);
 
     snprintf(text, sizeof(text), "VBAT:%u.%02uV",
              state->battery_voltage_mv / 1000, (state->battery_voltage_mv % 1000) / 10);
+    lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
+
+    uint32_t s = state->charge_duration_s;
+    snprintf(text, sizeof(text), "Time:%uh%02um", (unsigned)(s / 3600), (unsigned)((s / 60) % 60));
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
