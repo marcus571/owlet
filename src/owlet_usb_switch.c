@@ -2,10 +2,9 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（解除 500 指令）：干净钳 500 = 仍在执行 500 指令（固件写 IINDPM=500
- *   + default 模式 PSEL 高覆盖），非硬件能力不足。充电器输入指令改 2400，并在
- *   init 进入 host 模式（WD_RST=1+10ms+关看门狗）使 IINDPM 写入不被 PSEL 覆盖；
- *   USB 仍 500。MOSFET 恒开=使能。ICHG 按接口 600/1200。
+ * 2026-12-02（诊断回读）：充电器 FST↔IDLE 慢切换、电流<500。补回 REG00/08/09
+ *   回读上屏，判断 IINDPM 指令是否生效(17=2400 / 04=500)及切换时谁在变。
+ *   保留：host 模式进入、充电器 IINDPM2400/USB500、MOSFET 恒开、ICHG 600/1200。
  */
 
 #include <zephyr/kernel.h>
@@ -89,7 +88,6 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
     return bq_read_reg(reg, val);
 }
 
-/* 进入 host 模式：WD_RST=1 + 10ms，再关看门狗永久保持；之后 IINDPM 写入不被 PSEL 覆盖 */
 static void bq25601_init_regs(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG01, &val) == 0) {
@@ -211,6 +209,10 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
+    uint8_t f09;
+    if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
+        charger_ev.dbg_reg09 = f09;
+    }
     bq25601_clear_faults();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
@@ -222,8 +224,6 @@ static void poll_handler(struct k_work *work) {
     }
 
     bq25601_force_enable();
-
-    /* MOSFET 恒开=使能 */
     gpio_pin_set_dt(&psel_ctl, 1);
 
     if (mode_decided) {
@@ -256,10 +256,17 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
 
+    bq_read_retry(BQ25601_REG00, &charger_ev.dbg_reg00);
+    bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
+
     raise_owlet_charger_state_changed(charger_ev);
 }
 
 static void publish_initial_state(void) {
+    uint8_t f09;
+    if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
+        charger_ev.dbg_reg09 = f09;
+    }
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
     charger_ev.chrg_stat = read_chrg_stat();
