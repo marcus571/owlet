@@ -2,7 +2,7 @@
  * owlet_charger_event.h
  * 路径：include/owlet_charger_event.h
  *
- * 2026-12-02：加 dbg_reg0A（VINDPM/IINDPM/VBUS_GD 状态），确认输入带载跌落。
+ * 2026-12-02：加 dbg_reg07（BATFET_DIS bit5 等），配合 dbg_reg01 定位充电禁用源。
  */
 #pragma once
 
@@ -22,8 +22,9 @@ struct owlet_charger_state_changed {
     uint8_t  dbg_reg01;
     uint8_t  dbg_reg02;
     uint8_t  dbg_reg04;
+    uint8_t  dbg_reg07;   /* bit5 BATFET_DIS / 过流置位会禁用充电 */
     uint8_t  dbg_reg08;
-    uint8_t  dbg_reg0A;   /* bit7 VBUS_GD / bit6 VINDPM_STAT / bit5 IINDPM_STAT */
+    uint8_t  dbg_reg0A;
 };
 
 ZMK_EVENT_DECLARE(owlet_charger_state_changed);
