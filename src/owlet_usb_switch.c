@@ -2,10 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（探输入路径上限）：host 已生效(R0=17/04)。2400 指令下 IDLE 时
- *   R8 bit0 VSYS 跳=输入带载跌落→电池补电→振荡，说明路径稳定上限~500。
- *   电池1.2A≈输入1.0~1.1A，故充电器指令降 1200 探上限：稳定则达标，仍振荡则
- *   路径硬件上限<1.1A 需修硬件。USB 仍 500。MOSFET 恒开、ICHG 600/1200 不变。
+ * 2026-12-02（止看门狗复位）：R0 0B↔17 = host↔default 反复掉回 = 看门狗超时复位；
+ *   R8 05/6C 为复位瞬态；R9 恒 00 因每轮双读清故障擦掉了 WATCHDOG_FAULT。
+ *   修：每轮重写 REG05 关看门狗；REG09 改单次读上屏不再盲清。
+ *   保留：host 进入、充电器 IINDPM1200/USB500、MOSFET 恒开、ICHG 600/1200。
  */
 
 #include <zephyr/kernel.h>
@@ -42,6 +42,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG01_CHG_CONFIG       BIT(4)
 #define REG01_OTG_CONFIG       BIT(5)
 #define REG02_ICHG_MASK        0x3F
+#define REG05_WATCHDOG_MASK    (BIT(5) | BIT(4))
 
 #define MAX17048_ADDR          0x36
 #define MAX17048_REG_VCELL     0x02
@@ -89,16 +90,23 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
     return bq_read_reg(reg, val);
 }
 
+/* 每轮关看门狗，防止超时复位掉回 default */
+static void bq25601_keep_host(void) {
+    uint8_t val;
+    if (bq_read_reg(BQ25601_REG05, &val) == 0) {
+        if (val & REG05_WATCHDOG_MASK) {
+            bq_write_reg(BQ25601_REG05, (uint8_t)(val & ~REG05_WATCHDOG_MASK));
+        }
+    }
+}
+
 static void bq25601_init_regs(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG01, &val) == 0) {
         bq_write_reg(BQ25601_REG01, (uint8_t)(val | REG01_WD_RST));
         k_msleep(10);
     }
-    if (bq_read_reg(BQ25601_REG05, &val) == 0) {
-        val &= ~(BIT(5) | BIT(4));
-        bq_write_reg(BQ25601_REG05, val);
-    }
+    bq25601_keep_host();
     if (bq_read_reg(BQ25601_REG0A, &val) == 0) {
         val |= BIT(1) | BIT(0);
         bq_write_reg(BQ25601_REG0A, val);
@@ -182,12 +190,6 @@ static uint8_t read_therm_stat(void) {
     return 0;
 }
 
-static void bq25601_clear_faults(void) {
-    uint8_t val;
-    bq_read_reg(BQ25601_REG09, &val);
-    bq_read_reg(BQ25601_REG09, &val);
-}
-
 static uint16_t read_battery_voltage_mv(void) {
     uint8_t buf[2];
     if (i2c_burst_read(i2c_dev, MAX17048_ADDR, MAX17048_REG_VCELL, buf, 2) != 0) {
@@ -210,11 +212,10 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
-    uint8_t f09;
-    if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
-        charger_ev.dbg_reg09 = f09;
-    }
-    bq25601_clear_faults();
+    /* 单次读 REG09 上屏，不再盲清，保留故障证据 */
+    bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
+
+    bq25601_keep_host();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
     bool is_pc_raw = zmk_usb_is_hid_ready();
@@ -264,10 +265,7 @@ static void poll_handler(struct k_work *work) {
 }
 
 static void publish_initial_state(void) {
-    uint8_t f09;
-    if (bq_read_reg(BQ25601_REG09, &f09) == 0) {
-        charger_ev.dbg_reg09 = f09;
-    }
+    bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
     charger_ev.chrg_stat = read_chrg_stat();
