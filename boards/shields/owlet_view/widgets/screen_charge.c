@@ -1,8 +1,8 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-02（临时诊断屏）：左 Type/Set/Chg；右 R0/R8/RA。
-//   RA=REG0A：bit7 VBUS_GD / bit6 VINDPM_STAT / bit5 IINDPM_STAT。
-//   IDLE 时若 RA bit6=1 → 输入电压限流生效=输入带载跌落(硬件路径)。
+// 2026-12-02（临时诊断屏）：左 Type/Set/Chg；右 R1/R7/R8。
+//   R1=REG01 bit4 CHG_CONFIG(应1)；R7=REG07 bit5 BATFET_DIS(应0,=1则过流禁用)；
+//   R8=REG08 充电阶段(00=禁用)。配合量 CE 脚电平定位禁用源。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -49,12 +49,12 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     }
     lv_canvas_draw_text(canvas, 4, 48, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "R0:%02X", state->dbg_reg00);
+    snprintf(text, sizeof(text), "R1:%02X", state->dbg_reg01);
     lv_canvas_draw_text(canvas, 84, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "R8:%02X", state->dbg_reg08);
+    snprintf(text, sizeof(text), "R7:%02X", state->dbg_reg07);
     lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "RA:%02X", state->dbg_reg0A);
+    snprintf(text, sizeof(text), "R8:%02X", state->dbg_reg08);
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
