@@ -2,11 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（定稿稳定版）：隔离确认 IINDPM500 稳/1200 振荡 + PG=0 瞬态
- *   = 输入路径可持续上限~500mA。充电器输入限 500 保稳定（电池侧~577mA）；
- *   1.2A 需修输入路径硬件(输入电容/USB座/走线/串阻)后再上调 IINDPM。
- *   ICHG 按接口 600/1200(电池目标)。保留 host+关看门狗+清BATFET_DIS+强制使能、
- *   MOSFET 恒开、读失败仅重试不复位。
+ * 2026-12-02（ICHG 阈值隔离）：IINDPM500 下充电器仍振荡/USB 稳 → 开关疑为 ICHG
+ *   (600 稳 / >=800 振荡)。本版充电器 ICHG=600、IINDPM=500 与 USB 同参数做隔离：
+ *   稳则坐实 ICHG 阈值再逐档上调；仍振荡则与电流无关另查。
+ *   宏位置说明：OWLET_IINDPM_SAFE_MA / OWLET_ICHG_CHARGER_MA 为本文件 #define，
+ *   非 Kconfig；conf 仅 SDP/DCP ICHG 两项（本版充电器 ICHG 用宏覆盖做实验）。
  */
 
 #include <zephyr/kernel.h>
@@ -54,8 +54,10 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-/* 输入路径实测可持续上限；修好硬件后再上调 */
+/* 输入限流宏（非 Kconfig）；隔离实验统一 500 */
 #define OWLET_IINDPM_SAFE_MA    500
+/* 充电器电池电流宏（隔离实验=600 与 USB 同）；确认后逐档上调 */
+#define OWLET_ICHG_CHARGER_MA   600
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -238,7 +240,7 @@ static void poll_handler(struct k_work *work) {
     if (mode_decided) {
         bool is_pc = is_pc_latched;
         uint16_t target_ichg = ichg_round_to_step(
-            is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
+            is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : OWLET_ICHG_CHARGER_MA);
 
         uint16_t cur_iindpm = read_iindpm_actual_ma();
         if (cur_iindpm != OWLET_IINDPM_SAFE_MA) {
