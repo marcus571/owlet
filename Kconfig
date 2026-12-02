@@ -2,8 +2,8 @@
 # 仓库根目录的 Kconfig
 # 路径：Kconfig
 #
-# 2026-11-23（终版）：删除 IINDPM 配置（输入上限改由 PSEL 硬件两档决定）
-#   与诊断开关；新增 MCU 看门狗（PSEL 方案的失效安全兜底）。
+# 2026-12-02：恢复 IINDPM 配置（输入上限按接口软件设定，SDP/DCP 各一项），
+#   充电电流全部由配置控制（源码无硬编码）；保留 MCU 看门狗兜底。
 # ============================================================
 
 config OWLET_BLE_LED
@@ -33,7 +33,7 @@ menuconfig OWLET_USB_CHARGER_SWITCH
 	default y
 	help
 	  通过 ZMK 的 USB HID 状态判断接口类型：ICHG 设电池充电电流，
-	  psel-gpios 选择输入上限档（500mA/2.4A）。
+	  IINDPM 设输入电流上限（均按接口 SDP/DCP 配置）。
 
 if OWLET_USB_CHARGER_SWITCH
 
@@ -47,11 +47,21 @@ config OWLET_CHARGER_DEFAULT_ICHG_MA
 
 config OWLET_CHARGER_SDP_ICHG_MA
 	int "电脑 USB 口 (SDP) 电池充电电流 (mA)，60mA 步进"
-	default 600
+	default 500
+
+config OWLET_CHARGER_SDP_IINDPM_MA
+	int "电脑 USB 口 (SDP) 输入电流上限 (mA)，100mA 步进"
+	default 500
+	range 100 3200
 
 config OWLET_CHARGER_DCP_ICHG_MA
 	int "专用充电器 (DCP) 电池充电电流 (mA)，60mA 步进"
 	default 1200
+
+config OWLET_CHARGER_DCP_IINDPM_MA
+	int "专用充电器 (DCP) 输入电流上限 (mA)，100mA 步进"
+	default 2400
+	range 100 3200
 
 config OWLET_CHARGER_POLL_INTERVAL_MS
 	int "充电状态轮询间隔 (ms)"
