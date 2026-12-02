@@ -2,11 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（移除运行时 WD_RST 复位）：R7=4C bit5=0 排除过流；芯片侧禁用条件全
- *   排除仍 00↔10 跳。唯一固件嫌疑=bq_read_retry 读失败回退 init_regs 写 WD_RST
- *   复位寄存器/重启充电。改为读失败仅重试、不改寄存器；WD_RST 仅 init 一次进 host。
- *   保留：每轮关看门狗/清BATFET_DIS/强制CHG_CONFIG/清HIZ、IINDPM1200/500、
- *   ICHG 800/600、MOSFET 恒开、REG09 单读、R7 清除前回读。
+ * 2026-12-02（定稿稳定版）：隔离确认 IINDPM500 稳/1200 振荡 + PG=0 瞬态
+ *   = 输入路径可持续上限~500mA。充电器输入限 500 保稳定（电池侧~577mA）；
+ *   1.2A 需修输入路径硬件(输入电容/USB座/走线/串阻)后再上调 IINDPM。
+ *   ICHG 按接口 600/1200(电池目标)。保留 host+关看门狗+清BATFET_DIS+强制使能、
+ *   MOSFET 恒开、读失败仅重试不复位。
  */
 
 #include <zephyr/kernel.h>
@@ -54,9 +54,8 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-#define OWLET_IINDPM_CHARGER_MA 1200
-#define OWLET_IINDPM_PC_MA      500
-#define OWLET_ICHG_CHARGER_MA   800
+/* 输入路径实测可持续上限；修好硬件后再上调 */
+#define OWLET_IINDPM_SAFE_MA    500
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -81,7 +80,6 @@ static int bq_write_reg(uint8_t reg, uint8_t val) {
     return i2c_reg_write_byte(i2c_dev, BQ25601_ADDR, reg, val);
 }
 
-/* 读失败仅重试，绝不回退写寄存器（避免 WD_RST 复位充电状态机） */
 static int bq_read_retry(uint8_t reg, uint8_t *val) {
     for (int i = 0; i < 3; i++) {
         if (bq_read_reg(reg, val) == 0) {
@@ -110,7 +108,6 @@ static void bq25601_clear_batfet_dis(void) {
     }
 }
 
-/* WD_RST 仅此处一次，用于 default→host */
 static void bq25601_init_regs(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG01, &val) == 0) {
@@ -224,8 +221,6 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
-    bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
-    bq_read_reg(BQ25601_REG07, &charger_ev.dbg_reg07);
     bq25601_keep_host();
     bq25601_clear_batfet_dis();
 
@@ -242,13 +237,12 @@ static void poll_handler(struct k_work *work) {
 
     if (mode_decided) {
         bool is_pc = is_pc_latched;
-        uint16_t target_iindpm = is_pc ? OWLET_IINDPM_PC_MA : OWLET_IINDPM_CHARGER_MA;
         uint16_t target_ichg = ichg_round_to_step(
-            is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : OWLET_ICHG_CHARGER_MA);
+            is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
         uint16_t cur_iindpm = read_iindpm_actual_ma();
-        if (cur_iindpm != target_iindpm) {
-            write_iindpm_ma(target_iindpm);
+        if (cur_iindpm != OWLET_IINDPM_SAFE_MA) {
+            write_iindpm_ma(OWLET_IINDPM_SAFE_MA);
         }
         uint16_t cur_ichg = read_ichg_actual_ma();
         if (cur_ichg != target_ichg) {
@@ -270,15 +264,10 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
 
-    bq_read_retry(BQ25601_REG01, &charger_ev.dbg_reg01);
-    bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
-
     raise_owlet_charger_state_changed(charger_ev);
 }
 
 static void publish_initial_state(void) {
-    bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
-    bq_read_reg(BQ25601_REG07, &charger_ev.dbg_reg07);
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
     charger_ev.chrg_stat = read_chrg_stat();
