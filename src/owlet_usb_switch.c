@@ -54,7 +54,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-#define OWLET_IINDPM_SAFE_MA    500
+#define OWLET_IINDPM_SAFE_MA    1200
 #define OWLET_ICHG_CHARGER_MA   480
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
