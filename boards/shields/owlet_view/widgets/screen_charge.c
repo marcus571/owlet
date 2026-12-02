@@ -1,8 +1,7 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-02（临时诊断屏）：左 Type/Set/Chg；右 R1/R7/R8。
-//   R1=REG01 bit4 CHG_CONFIG(应1)；R7=REG07 bit5 BATFET_DIS(应0,=1则过流禁用)；
-//   R8=REG08 充电阶段(00=禁用)。配合量 CE 脚电平定位禁用源。
+// 2026-12-02：恢复正式充电屏。左 Type/Set/Chg；右 SOC/VBAT/Time。
+//   Set <1A 显示 mA、>=1A 显示 A 一位小数；Time <1h 只 m、h/m 去前导 0。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -49,12 +48,20 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     }
     lv_canvas_draw_text(canvas, 4, 48, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "R1:%02X", state->dbg_reg01);
+    snprintf(text, sizeof(text), "SOC:%u%%", state->battery_soc);
     lv_canvas_draw_text(canvas, 84, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "R7:%02X", state->dbg_reg07);
+    snprintf(text, sizeof(text), "VBAT:%u.%02uV",
+             state->battery_voltage_mv / 1000, (state->battery_voltage_mv % 1000) / 10);
     lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "R8:%02X", state->dbg_reg08);
+    uint32_t s = state->charge_duration_s;
+    uint32_t h = s / 3600;
+    uint32_t m = (s / 60) % 60;
+    if (h == 0) {
+        snprintf(text, sizeof(text), "Time:%um", (unsigned)m);
+    } else {
+        snprintf(text, sizeof(text), "Time:%uh%um", (unsigned)h, (unsigned)m);
+    }
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
