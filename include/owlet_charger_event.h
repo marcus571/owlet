@@ -2,8 +2,7 @@
  * owlet_charger_event.h
  * 路径：include/owlet_charger_event.h
  *
- * 2026-12-01（诊断 v4）：FST↔IDLE 循环且 REG09=00，加抓 REG04(VREG 截止电压)，
- *   排查"VREG 被写低→充一下判满停→再充"循环。
+ * 2026-12-02：加 dbg_reg0A（VINDPM/IINDPM/VBUS_GD 状态），确认输入带载跌落。
  */
 #pragma once
 
@@ -22,8 +21,9 @@ struct owlet_charger_state_changed {
     uint8_t  dbg_reg00;
     uint8_t  dbg_reg01;
     uint8_t  dbg_reg02;
-    uint8_t  dbg_reg04;   /* VREG 充电截止电压 / TOPOFF / VRECHG */
+    uint8_t  dbg_reg04;
     uint8_t  dbg_reg08;
+    uint8_t  dbg_reg0A;   /* bit7 VBUS_GD / bit6 VINDPM_STAT / bit5 IINDPM_STAT */
 };
 
 ZMK_EVENT_DECLARE(owlet_charger_state_changed);
