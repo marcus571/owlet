@@ -2,10 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（止看门狗复位）：R0 0B↔17 = host↔default 反复掉回 = 看门狗超时复位；
- *   R8 05/6C 为复位瞬态；R9 恒 00 因每轮双读清故障擦掉了 WATCHDOG_FAULT。
- *   修：每轮重写 REG05 关看门狗；REG09 改单次读上屏不再盲清。
- *   保留：host 进入、充电器 IINDPM1200/USB500、MOSFET 恒开、ICHG 600/1200。
+ * 2026-12-02（确认输入跌落）：R9=00 排除故障/看门狗；R0=0B host 稳定；切换伴
+ *   PG=0(0x60)/VSYS=1(0x65)=输入带载跌落→输入路径硬件上限~500。加读 REG0A
+ *   (VINDPM/IINDPM/VBUS_GD) 确认。保留每轮关看门狗、host、IINDPM1200/500、
+ *   MOSFET 恒开、ICHG 600/1200、REG09 单读不盲清。
  */
 
 #include <zephyr/kernel.h>
@@ -90,7 +90,6 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
     return bq_read_reg(reg, val);
 }
 
-/* 每轮关看门狗，防止超时复位掉回 default */
 static void bq25601_keep_host(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG05, &val) == 0) {
@@ -212,9 +211,7 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
-    /* 单次读 REG09 上屏，不再盲清，保留故障证据 */
     bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
-
     bq25601_keep_host();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
@@ -260,6 +257,7 @@ static void poll_handler(struct k_work *work) {
 
     bq_read_retry(BQ25601_REG00, &charger_ev.dbg_reg00);
     bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
+    bq_read_retry(BQ25601_REG0A, &charger_ev.dbg_reg0A);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
