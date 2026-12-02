@@ -2,9 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（诊断回读）：充电器 FST↔IDLE 慢切换、电流<500。补回 REG00/08/09
- *   回读上屏，判断 IINDPM 指令是否生效(17=2400 / 04=500)及切换时谁在变。
- *   保留：host 模式进入、充电器 IINDPM2400/USB500、MOSFET 恒开、ICHG 600/1200。
+ * 2026-12-02（探输入路径上限）：host 已生效(R0=17/04)。2400 指令下 IDLE 时
+ *   R8 bit0 VSYS 跳=输入带载跌落→电池补电→振荡，说明路径稳定上限~500。
+ *   电池1.2A≈输入1.0~1.1A，故充电器指令降 1200 探上限：稳定则达标，仍振荡则
+ *   路径硬件上限<1.1A 需修硬件。USB 仍 500。MOSFET 恒开、ICHG 600/1200 不变。
  */
 
 #include <zephyr/kernel.h>
@@ -49,7 +50,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-#define OWLET_IINDPM_CHARGER_MA 2400
+#define OWLET_IINDPM_CHARGER_MA 1200
 #define OWLET_IINDPM_PC_MA      500
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
