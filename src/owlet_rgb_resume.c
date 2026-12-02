@@ -2,12 +2,12 @@
  * owlet_rgb_resume.c
  * 路径：src/owlet_rgb_resume.c
  *
- * 2026-12-02（方案A + 空闲物理断电）：跨睡眠恢复灯带"进空闲前"的亮/灭。
- *   - desired 在进空闲、灭灯前捕获并持久化；空闲灭灯不改变它。
+ * 2026-12-02（方案A + 空闲物理断电，修正 control-gpios）：
+ *   板级 ext-power 节点属性为 control-gpios（非 gpios），据此取 EN 脚(P0.13)。
+ *   - desired 进空闲灭灯前捕获并持久化；空闲灭灯不改变它。
  *   - 进睡眠写 sleeping=1；唤醒后首个 ACTIVE 按 desired 恢复并清 sleeping。
- *   - 冷启动不自动亮（ON_START=n）；空闲→按键恢复走 idle_off 记忆。
- *   - 空闲灭灯 = underglow_off + 切 ext-power EN GPIO 物理断电（EXT_POWER=y 时
- *     单靠 underglow_off 未必断灯带）；ACTIVE 恢复 = apply desired + EN 拉高。
+ *   - 冷启动不自动亮(ON_START=n)；空闲→按键恢复走 idle_off 记忆。
+ *   - 空闲灭灯 = underglow_off + EN 拉低物理断电；ACTIVE 恢复 = apply desired + EN 拉高。
  *   仅 RGB 启用时编译。
  */
 
@@ -26,7 +26,8 @@
 
 #define DT_DRV_COMPAT zmk_ext_power_generic
 #if DT_HAS_COMPAT_STATUS_OKAY(zmk_ext_power_generic)
-static const struct gpio_dt_spec strip_power = GPIO_DT_SPEC_GET(DT_DRV_INST(0), gpios);
+static const struct gpio_dt_spec strip_power =
+    GPIO_DT_SPEC_GET(DT_DRV_INST(0), control_gpios);
 #define HAS_STRIP_POWER 1
 #else
 #define HAS_STRIP_POWER 0
@@ -95,7 +96,7 @@ static int rgb_resume_cb(const zmk_event_t *eh) {
             save_desired(cur);
         }
         zmk_rgb_underglow_off();
-        strip_power_set(false);   /* 物理断灯带供电 */
+        strip_power_set(false);   /* 拉低 EN，物理断灯带 */
         idle_off = true;
         break;
 
