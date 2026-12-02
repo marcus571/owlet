@@ -2,10 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（MOSFET 恒开=使能）：实测 MOSFET 关=IDLE、开=能充 → MOSFET 实为
- *   充电使能开关（切 CE/使能网络或 PSEL 上拉缺失），与"PSEL 选档"假设相反。
- *   故 psel GPIO 恒高=MOSFET 恒开=使能充电；IINDPM 恒 500 保输入稳定；
- *   ICHG 按接口 600/1200。保留接口2s锁存、强制清HIZ/置CHG_CONFIG、INT防饿死。
+ * 2026-12-02（解除 500 指令）：干净钳 500 = 仍在执行 500 指令（固件写 IINDPM=500
+ *   + default 模式 PSEL 高覆盖），非硬件能力不足。充电器输入指令改 2400，并在
+ *   init 进入 host 模式（WD_RST=1+10ms+关看门狗）使 IINDPM 写入不被 PSEL 覆盖；
+ *   USB 仍 500。MOSFET 恒开=使能。ICHG 按接口 600/1200。
  */
 
 #include <zephyr/kernel.h>
@@ -38,6 +38,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 
 #define REG00_IINDPM_MASK      0x1F
 #define REG00_EN_HIZ           BIT(7)
+#define REG01_WD_RST           BIT(6)
 #define REG01_CHG_CONFIG       BIT(4)
 #define REG01_OTG_CONFIG       BIT(5)
 #define REG02_ICHG_MASK        0x3F
@@ -49,7 +50,8 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-#define OWLET_IINDPM_SAFE_MA    500
+#define OWLET_IINDPM_CHARGER_MA 2400
+#define OWLET_IINDPM_PC_MA      500
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -87,8 +89,13 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
     return bq_read_reg(reg, val);
 }
 
+/* 进入 host 模式：WD_RST=1 + 10ms，再关看门狗永久保持；之后 IINDPM 写入不被 PSEL 覆盖 */
 static void bq25601_init_regs(void) {
     uint8_t val;
+    if (bq_read_reg(BQ25601_REG01, &val) == 0) {
+        bq_write_reg(BQ25601_REG01, (uint8_t)(val | REG01_WD_RST));
+        k_msleep(10);
+    }
     if (bq_read_reg(BQ25601_REG05, &val) == 0) {
         val &= ~(BIT(5) | BIT(4));
         bq_write_reg(BQ25601_REG05, val);
@@ -216,17 +223,18 @@ static void poll_handler(struct k_work *work) {
 
     bq25601_force_enable();
 
-    /* MOSFET 恒开=使能充电 */
+    /* MOSFET 恒开=使能 */
     gpio_pin_set_dt(&psel_ctl, 1);
 
     if (mode_decided) {
         bool is_pc = is_pc_latched;
+        uint16_t target_iindpm = is_pc ? OWLET_IINDPM_PC_MA : OWLET_IINDPM_CHARGER_MA;
         uint16_t target_ichg = ichg_round_to_step(
             is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 
         uint16_t cur_iindpm = read_iindpm_actual_ma();
-        if (cur_iindpm != OWLET_IINDPM_SAFE_MA) {
-            write_iindpm_ma(OWLET_IINDPM_SAFE_MA);
+        if (cur_iindpm != target_iindpm) {
+            write_iindpm_ma(target_iindpm);
         }
         uint16_t cur_ichg = read_ichg_actual_ma();
         if (cur_ichg != target_ichg) {
@@ -321,7 +329,6 @@ static int owlet_usb_switch_init(void) {
     bq25601_init_regs();
     bq25601_force_enable();
 
-    /* MOSFET 恒开=使能 */
     gpio_pin_configure_dt(&psel_ctl, GPIO_OUTPUT_ACTIVE);
 
     gpio_pin_configure_dt(&charger_int, GPIO_INPUT | GPIO_PULL_UP);
