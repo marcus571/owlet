@@ -1,6 +1,8 @@
 // boards/shields/owlet_view/widgets/screen_charge.c
 //
-// 2026-12-02：布局调整。左: Type / Set / Chg；右: SOC / VBAT / Time。单行≤10字符。
+// 2026-12-02：格式微调。左: Type / Set / Chg；右: SOC / VBAT / Time。
+//   Set: <1A 显示 mA(如 500mA)，>=1A 显示 A 一位小数(如 1.2A)。
+//   Time: <1h 只显示 m；h/m 均去前导 0(如 1m、1h5m)。单行尽量≤10字符。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -25,7 +27,12 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     snprintf(text, sizeof(text), "Type:%s", type);
     lv_canvas_draw_text(canvas, 4, 8, 76, &label_dsc, text);
 
-    snprintf(text, sizeof(text), "Set:%u", state->ichg_ma);
+    if (state->ichg_ma < 1000) {
+        snprintf(text, sizeof(text), "Set:%umA", state->ichg_ma);
+    } else {
+        snprintf(text, sizeof(text), "Set:%u.%uA",
+                 state->ichg_ma / 1000, (state->ichg_ma % 1000) / 100);
+    }
     lv_canvas_draw_text(canvas, 4, 28, 76, &label_dsc, text);
 
     const char *chg = "IDLE";
@@ -50,6 +57,12 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
     lv_canvas_draw_text(canvas, 84, 28, 76, &label_dsc, text);
 
     uint32_t s = state->charge_duration_s;
-    snprintf(text, sizeof(text), "Time:%uh%02um", (unsigned)(s / 3600), (unsigned)((s / 60) % 60));
+    uint32_t h = s / 3600;
+    uint32_t m = (s / 60) % 60;
+    if (h == 0) {
+        snprintf(text, sizeof(text), "Time:%um", (unsigned)m);
+    } else {
+        snprintf(text, sizeof(text), "Time:%uh%um", (unsigned)h, (unsigned)m);
+    }
     lv_canvas_draw_text(canvas, 84, 48, 76, &label_dsc, text);
 }
