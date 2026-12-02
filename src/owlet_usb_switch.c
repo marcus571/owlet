@@ -2,11 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（ICHG 阈值隔离）：IINDPM500 下充电器仍振荡/USB 稳 → 开关疑为 ICHG
- *   (600 稳 / >=800 振荡)。本版充电器 ICHG=600、IINDPM=500 与 USB 同参数做隔离：
- *   稳则坐实 ICHG 阈值再逐档上调；仍振荡则与电流无关另查。
- *   宏位置说明：OWLET_IINDPM_SAFE_MA / OWLET_ICHG_CHARGER_MA 为本文件 #define，
- *   非 Kconfig；conf 仅 SDP/DCP ICHG 两项（本版充电器 ICHG 用宏覆盖做实验）。
+ * 2026-12-02（热关断假设+interim降温）：切换周期随 ICHG 增大变快=热积累；
+ *   USB 软源稳/充电器硬源切=发热差异；新板共性=QFN 散热焊盘未接地/过孔不足。
+ *   interim 充电器 ICHG400 降温保稳；USB600；IINDPM500。右栏 R9/R8/RA 抓
+ *   THERM(R8 bit1)/热故障(R9)。保留 host+关看门狗+清BATFET_DIS+强制使能、
+ *   MOSFET 恒开、读失败仅重试。
  */
 
 #include <zephyr/kernel.h>
@@ -54,10 +54,8 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_HID_REFRESH_DELAY_MS 200
 #define OWLET_INT_REFRESH_DELAY_MS 100
 
-/* 输入限流宏（非 Kconfig）；隔离实验统一 500 */
 #define OWLET_IINDPM_SAFE_MA    500
-/* 充电器电池电流宏（隔离实验=600 与 USB 同）；确认后逐档上调 */
-#define OWLET_ICHG_CHARGER_MA   600
+#define OWLET_ICHG_CHARGER_MA   400
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ25601_NODE));
 
@@ -223,6 +221,7 @@ static void poll_handler(struct k_work *work) {
 
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
+    bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
     bq25601_keep_host();
     bq25601_clear_batfet_dis();
 
@@ -266,10 +265,14 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
 
+    bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
+    bq_read_retry(BQ25601_REG0A, &charger_ev.dbg_reg0A);
+
     raise_owlet_charger_state_changed(charger_ev);
 }
 
 static void publish_initial_state(void) {
+    bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
     charger_ev.is_charging = true;
     charger_ev.vbus_stat = 0;
     charger_ev.chrg_stat = read_chrg_stat();
