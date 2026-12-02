@@ -2,11 +2,11 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（抓清除前 R7）：CE 接地排除 CE；上版 R7 为清除后值无意义。
- *   改读清除 BATFET_DIS 之前的原始 REG07：若 IDLE 时 bit5=1 → BATFET 过流反复
- *   置位=电池回路瞬态大电流(硬件)；若 bit5=0 → 排除过流另查。
- *   保留：host+每轮关看门狗、强制 CHG_CONFIG/清HIZ、每轮清 BATFET_DIS、
- *   IINDPM1200/500、ICHG 800/600、MOSFET 恒开、REG09 单读。
+ * 2026-12-02（移除运行时 WD_RST 复位）：R7=4C bit5=0 排除过流；芯片侧禁用条件全
+ *   排除仍 00↔10 跳。唯一固件嫌疑=bq_read_retry 读失败回退 init_regs 写 WD_RST
+ *   复位寄存器/重启充电。改为读失败仅重试、不改寄存器；WD_RST 仅 init 一次进 host。
+ *   保留：每轮关看门狗/清BATFET_DIS/强制CHG_CONFIG/清HIZ、IINDPM1200/500、
+ *   ICHG 800/600、MOSFET 恒开、REG09 单读、R7 清除前回读。
  */
 
 #include <zephyr/kernel.h>
@@ -81,8 +81,7 @@ static int bq_write_reg(uint8_t reg, uint8_t val) {
     return i2c_reg_write_byte(i2c_dev, BQ25601_ADDR, reg, val);
 }
 
-static void bq25601_init_regs(void);
-
+/* 读失败仅重试，绝不回退写寄存器（避免 WD_RST 复位充电状态机） */
 static int bq_read_retry(uint8_t reg, uint8_t *val) {
     for (int i = 0; i < 3; i++) {
         if (bq_read_reg(reg, val) == 0) {
@@ -90,8 +89,7 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
         }
         k_msleep(2);
     }
-    bq25601_init_regs();
-    return bq_read_reg(reg, val);
+    return -EIO;
 }
 
 static void bq25601_keep_host(void) {
@@ -112,6 +110,7 @@ static void bq25601_clear_batfet_dis(void) {
     }
 }
 
+/* WD_RST 仅此处一次，用于 default→host */
 static void bq25601_init_regs(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG01, &val) == 0) {
@@ -226,7 +225,6 @@ static void poll_handler(struct k_work *work) {
     k_work_reschedule(&poll_work, K_MSEC(CONFIG_OWLET_CHARGER_POLL_INTERVAL_MS));
 
     bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
-    /* 先读清除前的原始 REG07（抓 BATFET_DIS 过流置位证据），再清 */
     bq_read_reg(BQ25601_REG07, &charger_ev.dbg_reg07);
     bq25601_keep_host();
     bq25601_clear_batfet_dis();
