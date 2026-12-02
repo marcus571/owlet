@@ -2,10 +2,10 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-02（800mA 对照）：输入 DPM/电池回路/故障/看门狗/固件写入均已排除
- *   (RA=83 无 DPM；BAT=VDDH=4.02 无压差；R9=00；R0=0B host 稳)。
- *   充电器 ICHG 1200→800 做对照：稳则电流阈值相关，仍振荡则与设定无关。
- *   保留：host+每轮关看门狗、IINDPM1200/500、MOSFET 恒开、REG09 单读、R0/R8/RA 回读。
+ * 2026-12-02（手册纠正：00=充电禁用）：禁用源剩 CE脚高 / BATFET_DIS=1(过流置位)。
+ *   每轮清 REG07[5] BATFET_DIS（候选修复）；上屏 R1(CHG_CONFIG)/R7/R8。
+ *   保留：host+每轮关看门狗、强制 CHG_CONFIG=1/清HIZ、IINDPM1200/500、
+ *   ICHG 800/600、MOSFET 恒开、REG09 单读。
  */
 
 #include <zephyr/kernel.h>
@@ -32,6 +32,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define BQ25601_REG01          0x01
 #define BQ25601_REG02          0x02
 #define BQ25601_REG05          0x05
+#define BQ25601_REG07          0x07
 #define BQ25601_REG08          0x08
 #define BQ25601_REG09          0x09
 #define BQ25601_REG0A          0x0A
@@ -43,6 +44,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG01_OTG_CONFIG       BIT(5)
 #define REG02_ICHG_MASK        0x3F
 #define REG05_WATCHDOG_MASK    (BIT(5) | BIT(4))
+#define REG07_BATFET_DIS       BIT(5)
 
 #define MAX17048_ADDR          0x36
 #define MAX17048_REG_VCELL     0x02
@@ -100,6 +102,16 @@ static void bq25601_keep_host(void) {
     }
 }
 
+/* 过流/短路会置 BATFET_DIS=1 禁用充电；每轮清除 */
+static void bq25601_clear_batfet_dis(void) {
+    uint8_t val;
+    if (bq_read_reg(BQ25601_REG07, &val) == 0) {
+        if (val & REG07_BATFET_DIS) {
+            bq_write_reg(BQ25601_REG07, (uint8_t)(val & ~REG07_BATFET_DIS));
+        }
+    }
+}
+
 static void bq25601_init_regs(void) {
     uint8_t val;
     if (bq_read_reg(BQ25601_REG01, &val) == 0) {
@@ -107,6 +119,7 @@ static void bq25601_init_regs(void) {
         k_msleep(10);
     }
     bq25601_keep_host();
+    bq25601_clear_batfet_dis();
     if (bq_read_reg(BQ25601_REG0A, &val) == 0) {
         val |= BIT(1) | BIT(0);
         bq_write_reg(BQ25601_REG0A, val);
@@ -214,6 +227,7 @@ static void poll_handler(struct k_work *work) {
 
     bq_read_reg(BQ25601_REG09, &charger_ev.dbg_reg09);
     bq25601_keep_host();
+    bq25601_clear_batfet_dis();
 
     int64_t elapsed_ms = k_uptime_get() - charge_start_time;
     bool is_pc_raw = zmk_usb_is_hid_ready();
@@ -256,9 +270,9 @@ static void poll_handler(struct k_work *work) {
     charger_ev.battery_voltage_mv = read_battery_voltage_mv();
     charger_ev.charge_duration_s = (uint32_t)(elapsed_ms / 1000);
 
-    bq_read_retry(BQ25601_REG00, &charger_ev.dbg_reg00);
+    bq_read_retry(BQ25601_REG01, &charger_ev.dbg_reg01);
+    bq_read_retry(BQ25601_REG07, &charger_ev.dbg_reg07);
     bq_read_retry(BQ25601_REG08, &charger_ev.dbg_reg08);
-    bq_read_retry(BQ25601_REG0A, &charger_ev.dbg_reg0A);
 
     raise_owlet_charger_state_changed(charger_ev);
 }
