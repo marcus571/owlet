@@ -1,31 +1,22 @@
 /*
  * owlet_charger_event.h
- * 路径：include/owlet_charger_event.h
- *
- * 2026-12-02：为 IINDET_EN 验证增加 dbg_reg06（VINDPM 档位）回读。
+ * 2026-12-09：BQ25890H；新增 ibat_ma(实时充电电流)、charged_mah(本次累积充入)。
+ * 移除调试寄存器字段。
  */
 #pragma once
-
 #include <zmk/event_manager.h>
 
 struct owlet_charger_state_changed {
-    bool     is_charging;
-    uint8_t  vbus_stat;
-    uint8_t  chrg_stat;
-    uint8_t  therm_stat;
-    uint16_t ichg_ma;
-    uint8_t  battery_soc;
-    uint16_t battery_voltage_mv;
-    uint32_t charge_duration_s;
-    uint8_t  dbg_reg09;
-    uint8_t  dbg_reg00;
-    uint8_t  dbg_reg01;
-    uint8_t  dbg_reg02;
-    uint8_t  dbg_reg04;
-    uint8_t  dbg_reg06;   /* VINDPM 档位 / VINDPM_STAT 相关 */
-    uint8_t  dbg_reg07;   /* bit7 IINDET_EN / bit5 BATFET_DIS */
-    uint8_t  dbg_reg08;
-    uint8_t  dbg_reg0A;   /* bit6 VDPM_STAT / bit5 IDPM_STAT / bit7 VBUS_GD */
+	bool     is_charging;
+	uint8_t  vbus_stat;          /* 0=UNK 1=USB 3=CHG */
+	uint8_t  chrg_stat;          /* 0=IDLE 1=PRE 2=FST 3=FULL */
+	uint8_t  therm_stat;
+	uint16_t ichg_ma;            /* ISET 设定回读 */
+	uint16_t ibat_ma;            /* IBAT 实时充电电流 */
+	uint32_t charged_mah;        /* 本次累积充入 mAh */
+	uint8_t  battery_soc;
+	uint16_t battery_voltage_mv;
+	uint32_t charge_duration_s;
 };
 
 ZMK_EVENT_DECLARE(owlet_charger_state_changed);
