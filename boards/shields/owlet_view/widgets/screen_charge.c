@@ -1,67 +1,54 @@
-// boards/shields/owlet_view/widgets/screen_charge.c
-//
-// 2026-12-02 临时验证屏（4 行×2 栏）：
-//   左: Type / Set / Chg / R8    右: R0 / R6 / RA / R7
-//   R0=REG00(IINDPM 回读), R6=REG06(VINDPM 档), RA=REG0A(bit6 VDPM/bit5 IDPM),
-//   R7=REG07(bit7 IINDET_EN/bit5 BATFET_DIS), R8 bit7:5=VBUS_STAT。
+// 充电屏 4 行×2 栏（2026-12-09）
+// 左: PORT / ISET / IBAT / STAT   右: SOC / VBAT / mAh / TIME
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
 #include <stdio.h>
 
-void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_changed *state) {
-    lv_draw_label_dsc_t label_dsc;
-    init_label_dsc(&label_dsc, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_LEFT);
+static void fmt_current(char *buf, size_t n, uint16_t ma) {
+	if (ma < 1000) snprintf(buf, n, "%umA", ma);
+	else snprintf(buf, n, "%u.%uA", ma / 1000, (ma % 1000) / 100);
+}
 
-    char text[32];
+void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_changed *s) {
+	lv_draw_label_dsc_t ld;
+	init_label_dsc(&ld, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_LEFT);
+	char t[32], cur[16];
 
-    lv_draw_rect_dsc_t line_dsc;
-    init_rect_dsc(&line_dsc, LVGL_FOREGROUND);
-    lv_canvas_draw_rect(canvas, 80, 2, 1, 64, &line_dsc);
+	lv_draw_rect_dsc_t line; init_rect_dsc(&line, LVGL_FOREGROUND);
+	lv_canvas_draw_rect(canvas, 80, 2, 1, 64, &line);
 
-    const char *type = "UNK";
-    if (state->vbus_stat == 1) {
-        type = "USB";
-    } else if (state->vbus_stat == 3) {
-        type = "CHG";
-    }
-    snprintf(text, sizeof(text), "Type:%s", type);
-    lv_canvas_draw_text(canvas, 4, 2, 76, &label_dsc, text);
+	const char *port = "UNK";
+	if (s->vbus_stat == 1) port = "USB";
+	else if (s->vbus_stat == 3) port = "CHG";
+	snprintf(t, sizeof(t), "PORT:%s", port);
+	lv_canvas_draw_text(canvas, 4, 2, 76, &ld, t);
 
-    if (state->ichg_ma < 1000) {
-        snprintf(text, sizeof(text), "Set:%umA", state->ichg_ma);
-    } else {
-        snprintf(text, sizeof(text), "Set:%u.%uA",
-                 state->ichg_ma / 1000, (state->ichg_ma % 1000) / 100);
-    }
-    lv_canvas_draw_text(canvas, 4, 18, 76, &label_dsc, text);
+	fmt_current(cur, sizeof(cur), s->ichg_ma);
+	snprintf(t, sizeof(t), "ISET:%s", cur);
+	lv_canvas_draw_text(canvas, 4, 18, 76, &ld, t);
 
-    const char *chg = "IDLE";
-    switch (state->chrg_stat) {
-    case 1: chg = "PRE"; break;
-    case 2: chg = "FST"; break;
-    case 3: chg = "FULL"; break;
-    default: chg = "IDLE"; break;
-    }
-    if (state->therm_stat) {
-        snprintf(text, sizeof(text), "Chg:%s T", chg);
-    } else {
-        snprintf(text, sizeof(text), "Chg:%s", chg);
-    }
-    lv_canvas_draw_text(canvas, 4, 34, 76, &label_dsc, text);
+	fmt_current(cur, sizeof(cur), s->ibat_ma);
+	snprintf(t, sizeof(t), "IBAT:%s", cur);
+	lv_canvas_draw_text(canvas, 4, 34, 76, &ld, t);
 
-    snprintf(text, sizeof(text), "R8:%02X", state->dbg_reg08);
-    lv_canvas_draw_text(canvas, 4, 50, 76, &label_dsc, text);
+	const char *st = "IDLE";
+	switch (s->chrg_stat) { case 1: st = "PRE"; break; case 2: st = "FST"; break; case 3: st = "FULL"; break; }
+	if (s->therm_stat) snprintf(t, sizeof(t), "STAT:%s T", st);
+	else snprintf(t, sizeof(t), "STAT:%s", st);
+	lv_canvas_draw_text(canvas, 4, 50, 76, &ld, t);
 
-    snprintf(text, sizeof(text), "R0:%02X", state->dbg_reg00);
-    lv_canvas_draw_text(canvas, 84, 2, 76, &label_dsc, text);
+	snprintf(t, sizeof(t), "SOC:%u%%", s->battery_soc);
+	lv_canvas_draw_text(canvas, 84, 2, 76, &ld, t);
 
-    snprintf(text, sizeof(text), "R6:%02X", state->dbg_reg06);
-    lv_canvas_draw_text(canvas, 84, 18, 76, &label_dsc, text);
+	snprintf(t, sizeof(t), "VBAT:%u.%02uV", s->battery_voltage_mv / 1000, (s->battery_voltage_mv % 1000) / 10);
+	lv_canvas_draw_text(canvas, 84, 18, 76, &ld, t);
 
-    snprintf(text, sizeof(text), "RA:%02X", state->dbg_reg0A);
-    lv_canvas_draw_text(canvas, 84, 34, 76, &label_dsc, text);
+	snprintf(t, sizeof(t), "mAh:%u", (unsigned)s->charged_mah);
+	lv_canvas_draw_text(canvas, 84, 34, 76, &ld, t);
 
-    snprintf(text, sizeof(text), "R7:%02X", state->dbg_reg07);
-    lv_canvas_draw_text(canvas, 84, 50, 76, &label_dsc, text);
+	uint32_t sec = s->charge_duration_s, h = sec / 3600, m = (sec / 60) % 60;
+	if (h == 0) snprintf(t, sizeof(t), "TIME:%um", (unsigned)m);
+	else snprintf(t, sizeof(t), "TIME:%uh%um", (unsigned)h, (unsigned)m);
+	lv_canvas_draw_text(canvas, 84, 50, 76, &ld, t);
 }
