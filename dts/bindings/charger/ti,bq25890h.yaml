@@ -1,0 +1,14 @@
+# Owlet 自定义 binding：BQ25890H 充电管理芯片（I2C，地址 0x6A）
+# 驱动见 src/owlet_usb_switch.c，由 CONFIG_OWLET_USB_CHARGER_SWITCH 使能。
+description: |
+  TI BQ25890H 单节锂电池充电管理芯片（带 D+/D- 自动检测与 ADC）。
+  无 PSEL 引脚，输入限流由 IINLIM 寄存器 + ILIM 脚电阻决定。
+  INT 必选，由键盘 shield overlay 按走线声明。
+compatible: "ti,bq25890h"
+include: i2c-device.yaml
+properties:
+  int-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      BQ25890H INT 引脚（开漏、低有效、256us 脉冲），必选。
