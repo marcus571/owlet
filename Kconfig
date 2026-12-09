@@ -1,11 +1,8 @@
 # ============================================================
-# 仓库根目录的 Kconfig
-# 路径：Kconfig
-#
-# 2026-12-02：恢复 IINDPM 配置（输入上限按接口软件设定，SDP/DCP 各一项），
-#   充电电流全部由配置控制（源码无硬编码）；保留 MCU 看门狗兜底。
+# 仓库根 Kconfig
+# 2026-12-09：BQ25890H（0x6A，ICHG 64mA 步进、IINDPM 50mA 步进偏移100）；
+# 新增 SAMPLE_MS（mAh 积分/显示采样周期）。
 # ============================================================
-
 config OWLET_BLE_LED
 	bool "Owlet 指示灯驱动（蓝牙 + 可选锁定灯）"
 	default y
@@ -14,15 +11,12 @@ if OWLET_BLE_LED
 config OWLET_BLE_LED_POLL_MS
 	int "已连接时复查连接状态的周期（毫秒）"
 	default 1000
-
 config OWLET_BLE_LED_BLINK_ON_MS
 	int "未连接时每次点亮的时长（毫秒）"
 	default 100
-
 config OWLET_BLE_LED_BLINK_OFF_MS
 	int "未连接时每次熄灭的时长（毫秒）"
 	default 900
-
 config OWLET_BLE_LED_USB_COUNTS_AS_CONNECTED
 	bool "USB 已连接（HID 就绪）也视为已连接并常亮"
 	default n
@@ -32,53 +26,42 @@ menuconfig OWLET_USB_CHARGER_SWITCH
 	bool "Owlet USB 充电器自动识别与电流配置"
 	default y
 	help
-	  通过 ZMK 的 USB HID 状态判断接口类型：ICHG 设电池充电电流，
-	  IINDPM 设输入电流上限（均按接口 SDP/DCP 配置）。
+	  BQ25890H：ICHG 设电池电流、IINLIM 设输入上限、EN_ILIM 切安全/快充档。
 
 if OWLET_USB_CHARGER_SWITCH
-
 config OWLET_CHARGER_I2C_ADDR
-	hex "BQ25601 I2C 地址"
-	default 0x6B
-
+	hex "BQ25890H I2C 地址"
+	default 0x6A
 config OWLET_CHARGER_DEFAULT_ICHG_MA
-	int "硬件默认充电电流 (mA)，插入瞬间回读失败时显示用"
+	int "插入瞬间回读失败时显示用默认充电电流 (mA)"
 	default 500
-
 config OWLET_CHARGER_SDP_ICHG_MA
-	int "电脑 USB 口 (SDP) 电池充电电流 (mA)，60mA 步进"
+	int "电脑 USB 口 (SDP) 电池充电电流 (mA)，64mA 步进"
 	default 500
-
 config OWLET_CHARGER_SDP_IINDPM_MA
-	int "电脑 USB 口 (SDP) 输入电流上限 (mA)，100mA 步进"
+	int "电脑 USB 口 (SDP) 输入电流上限 (mA)，50mA 步进偏移100"
 	default 500
-	range 100 3200
-
+	range 100 3250
 config OWLET_CHARGER_DCP_ICHG_MA
-	int "专用充电器 (DCP) 电池充电电流 (mA)，60mA 步进"
+	int "专用充电器 (DCP) 电池充电电流 (mA)，64mA 步进"
 	default 1200
-
 config OWLET_CHARGER_DCP_IINDPM_MA
-	int "专用充电器 (DCP) 输入电流上限 (mA)，100mA 步进"
+	int "专用充电器 (DCP) 输入电流上限 (mA)，50mA 步进偏移100"
 	default 2400
-	range 100 3200
-
-config OWLET_CHARGER_POLL_INTERVAL_MS
-	int "充电状态轮询间隔 (ms)"
-	default 15000
-
-endif # OWLET_USB_CHARGER_SWITCH
+	range 100 3250
+config OWLET_CHARGER_SAMPLE_MS
+	int "充电采样/mAh 积分周期 (ms)"
+	default 1000
+endif
 
 config OWLET_WDT
-	bool "Owlet MCU 看门狗（跑飞复位后 PSEL 回安全档）"
+	bool "Owlet MCU 看门狗"
 	default y
 	select WATCHDOG
-
 if OWLET_WDT
 config OWLET_WDT_TIMEOUT_MS
 	int "看门狗超时 (ms)"
 	default 10000
-
 config OWLET_WDT_FEED_MS
 	int "喂狗周期 (ms)"
 	default 3000
