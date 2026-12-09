@@ -1,37 +1,24 @@
 /*
- * Copyright (c) 2022 The ZMK Contributors
- *
- * SPDX-License-Identifier: MIT
- *
- * 2026-11-30：新增屏幕 LDO 使能节点（P0.06 → XC6220B331MR CE，高有效）。
- *   深睡断电由 screen_power.c 负责；此节点仅带屏键盘声明。
+ * 2026-12-09：屏幕 LDO 使能改 P1.09（XC6220B331MR CE，高有效）。
  */
-
 &nice_view_spi {
-    status = "okay";
-    nice_view: ls0xx@0 {
-        compatible = "sharp,ls0xx";
-        spi-max-frequency = <1000000>;
-        reg = <0>;
-        width = <160>;
-        height = <68>;
-    };
+	status = "okay";
+	nice_view: ls0xx@0 {
+		compatible = "sharp,ls0xx";
+		spi-max-frequency = <1000000>;
+		reg = <0>;
+		width = <160>;
+		height = <68>;
+	};
 };
 
 / {
-    chosen {
-        zephyr,display = &nice_view;
-    };
-
-    behaviors {
-        screen_swap: screen_swap {
-            compatible = "zmk,behavior-screen-swap";
-            #binding-cells = <0>;
-        };
-    };
-
-    screen_power: screen-power {
-        compatible = "owlet,screen-power";
-        enable-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
-    };
+	chosen { zephyr,display = &nice_view; };
+	behaviors {
+		screen_swap: screen_swap { compatible = "zmk,behavior-screen-swap"; #binding-cells = <0>; };
+	};
+	screen_power: screen-power {
+		compatible = "owlet,screen-power";
+		enable-gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>;
+	};
 };
