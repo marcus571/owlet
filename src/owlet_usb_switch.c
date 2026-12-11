@@ -1,8 +1,10 @@
 /*
  * owlet_usb_switch.c
- * 2026-12-09：迁移 BQ25890H(0x6A)。1s 采样积分 mAh；EN_ILIM 切档
- * （安全档=1 靠 698Ω 钳 500；快充档=0 放开）；每轮喂 BQ 看门狗保崩溃回安全。
- * 无 PSEL。电流仅配置控制。
+ * 2026-12-11 修正：
+ *  1) THERM_STAT 改读 REG0E bit7（BQ25890H 真实热调节位；旧误用 REG0B bit1 致假 T）。
+ *  2) 关闭 MAXC_EN/HVDCP_EN（REG02 bit2/3=0），避免对哑 5V 头做高压握手拉崩输入。
+ *  3) 每轮自愈：清 HIZ/清 BATFET_DIS/喂 BQ 看门狗/配置不符重写，掉电恢复后自动回充电。
+ * 其余同 12-09：1s 采样积分 mAh、EN_ILIM 切档、电流仅配置控制。
  */
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -29,16 +31,21 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG09          0x09
 #define REG0B          0x0B
 #define REG0C          0x0C
+#define REG0E          0x0E
 #define REG12          0x12
 
 #define REG00_IINLIM_MASK   0x3F
 #define REG00_EN_HIZ        BIT(7)
 #define REG00_EN_ILIM       BIT(6)
 #define REG02_CONV_RATE     BIT(6)
+#define REG02_ICO_EN        BIT(4)
+#define REG02_HVDCP_EN      BIT(3)
+#define REG02_MAXC_EN       BIT(2)
 #define REG03_WD_RST        BIT(6)
 #define REG03_CHG_CONFIG    BIT(4)
 #define REG04_ICHG_MASK     0x7F
 #define REG09_BATFET_DIS    BIT(5)
+#define REG0E_THERM_STAT    BIT(7)
 #define REG12_IBAT_MASK     0x7F
 
 #define MAX17048_ADDR       0x36
@@ -60,7 +67,6 @@ static bool powered;
 static bool hid_refreshed;
 static bool mode_decided;
 static bool is_pc_latched;
-static bool cfg_applied;
 static struct owlet_charger_state_changed ev;
 
 static int bq_read(uint8_t reg, uint8_t *val) { return i2c_reg_read_byte(i2c_dev, BQ_ADDR, reg, val); }
@@ -76,11 +82,20 @@ static void bq_feed_wdt(void) {
 static void bq_clear_batfet_dis(void) {
 	uint8_t v; if (bq_read(REG09, &v) == 0 && (v & REG09_BATFET_DIS)) bq_write(REG09, v & ~REG09_BATFET_DIS);
 }
+static void bq_force_enable(void) {
+	uint8_t v;
+	if (bq_read(REG00, &v) == 0 && (v & REG00_EN_HIZ)) bq_write(REG00, v & ~REG00_EN_HIZ);
+	if (bq_read(REG03, &v) == 0 && !(v & REG03_CHG_CONFIG)) bq_write(REG03, v | REG03_CHG_CONFIG);
+}
 static void bq_init(void) {
 	uint8_t v;
-	if (bq_read(REG02, &v) == 0) bq_write(REG02, v | REG02_CONV_RATE);   /* ADC 连续 */
-	if (bq_read(REG03, &v) == 0) bq_write(REG03, v | REG03_CHG_CONFIG);
-	if (bq_read(REG00, &v) == 0 && (v & REG00_EN_HIZ)) bq_write(REG00, v & ~REG00_EN_HIZ);
+	if (bq_read(REG02, &v) == 0) {
+		/* 连续 ADC；关 MaxCharge/HVDCP 高压握手（哑头不响应会拉崩输入） */
+		v |= REG02_CONV_RATE;
+		v &= ~(REG02_MAXC_EN | REG02_HVDCP_EN);
+		bq_write(REG02, v);
+	}
+	bq_force_enable();
 	bq_clear_batfet_dis();
 	bq_feed_wdt();
 }
@@ -105,7 +120,7 @@ static void set_en_ilim(bool en) {
 }
 static uint16_t read_ibat(void) { uint8_t v; return bq_read_retry(REG12, &v) == 0 ? (v & REG12_IBAT_MASK) * 50 : 0; }
 static uint8_t read_chrg_stat(void) { uint8_t v; return bq_read_retry(REG0B, &v) == 0 ? (v >> 3) & 3 : 0; }
-static uint8_t read_therm(void) { uint8_t v; return bq_read_retry(REG0B, &v) == 0 ? (v >> 1) & 1 : 0; }
+static uint8_t read_therm(void) { uint8_t v; return bq_read_retry(REG0E, &v) == 0 ? ((v & REG0E_THERM_STAT) ? 1 : 0) : 0; }
 
 static uint16_t read_vbat_mv(void) {
 	uint8_t b[2];
@@ -119,8 +134,7 @@ static void apply_config(bool is_pc) {
 	uint16_t t_ichg = ichg_round(is_pc ? CONFIG_OWLET_CHARGER_SDP_ICHG_MA : CONFIG_OWLET_CHARGER_DCP_ICHG_MA);
 	if (read_iindpm() != t_iindpm) write_iindpm(t_iindpm);
 	if (read_ichg() != t_ichg) write_ichg(t_ichg);
-	/* 安全档(SDP)保持 EN_ILIM=1(698Ω 钳 500)；快充档(DCP)清 0 放开 */
-	set_en_ilim(is_pc);
+	set_en_ilim(is_pc);   /* SDP 保持 EN_ILIM=1(698Ω 钳 500)；DCP 清 0 放开 */
 	ev.vbus_stat = is_pc ? 1 : 3;
 }
 
@@ -133,18 +147,20 @@ static void sample_handler(struct k_work *work) {
 	int64_t dt = now - last_sample_time; last_sample_time = now;
 	if (dt < 0) dt = 0;
 
+	/* 每轮自愈 */
 	bq_feed_wdt();
 	bq_clear_batfet_dis();
+	bq_force_enable();
 
 	int64_t elapsed = now - charge_start_time;
 	bool is_pc_raw = zmk_usb_is_hid_ready();
 	if (!mode_decided && (is_pc_raw || elapsed >= OWLET_FIRST_DELAY_MS)) {
-		is_pc_latched = is_pc_raw; mode_decided = true; cfg_applied = false;
+		is_pc_latched = is_pc_raw; mode_decided = true;
 	}
-	if (mode_decided && !cfg_applied) { apply_config(is_pc_latched); cfg_applied = true; }
+	if (mode_decided) apply_config(is_pc_latched);   /* 仅在不符时写，掉电恢复后自动回配置 */
 
 	uint16_t ibat = read_ibat();
-	accum_uah += (uint64_t)ibat * (uint64_t)dt / 3600ULL;   /* mA*ms/3600 = uAh */
+	accum_uah += (uint64_t)ibat * (uint64_t)dt / 3600ULL;
 
 	ev.is_charging = true;
 	ev.chrg_stat = read_chrg_stat();
@@ -172,7 +188,7 @@ static int usb_cb(const zmk_event_t *eh) {
 	if (!e) return ZMK_EV_EVENT_BUBBLE;
 	if (e->conn_state != ZMK_USB_CONN_NONE) {
 		if (!powered) {
-			powered = true; hid_refreshed = false; mode_decided = false; cfg_applied = false;
+			powered = true; hid_refreshed = false; mode_decided = false;
 			accum_uah = 0;
 			charge_start_time = k_uptime_get(); last_sample_time = charge_start_time;
 			bq_init();
@@ -184,7 +200,7 @@ static int usb_cb(const zmk_event_t *eh) {
 			k_work_reschedule(&sample_work, K_MSEC(OWLET_HID_REFRESH_MS));
 		}
 	} else {
-		powered = false; hid_refreshed = false; mode_decided = false; cfg_applied = false;
+		powered = false; hid_refreshed = false; mode_decided = false;
 		k_work_cancel_delayable(&sample_work);
 		memset(&ev, 0, sizeof(ev));
 		raise_owlet_charger_state_changed(ev);
