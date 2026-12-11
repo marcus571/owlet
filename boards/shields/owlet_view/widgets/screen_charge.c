@@ -1,9 +1,11 @@
 // 充电屏 4 行×2 栏
-// 2026-12-11：PORT 显示改通俗标签 USB(SDP)/USBH(CDP)/CHG(DCP)；配置项名不变。
+// 2026-12-11：左栏第四行 STAT 改 TEMP（电池摄氏温度，整数+大写C）；
+// PORT 显示 USB/USBH/CHG。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
 #include <stdio.h>
+#include <stdint.h>
 
 static void fmt_current(char *buf, size_t n, uint16_t ma) {
 	if (ma < 1000) snprintf(buf, n, "%umA", ma);
@@ -33,10 +35,8 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	snprintf(t, sizeof(t), "IBAT:%s", cur);
 	lv_canvas_draw_text(canvas, 3, 34, 76, &ld, t);
 
-	const char *st = "IDLE";
-	switch (s->chrg_stat) { case 1: st = "PRE"; break; case 2: st = "FST"; break; case 3: st = "FULL"; break; }
-	if (s->therm_stat) snprintf(t, sizeof(t), "STAT:%s T", st);
-	else snprintf(t, sizeof(t), "STAT:%s", st);
+	if (s->battery_temp_c == INT16_MIN) snprintf(t, sizeof(t), "TEMP:--C");
+	else snprintf(t, sizeof(t), "TEMP:%dC", (int)s->battery_temp_c);
 	lv_canvas_draw_text(canvas, 3, 50, 76, &ld, t);
 
 	snprintf(t, sizeof(t), "SOC:%u%%", s->battery_soc);
