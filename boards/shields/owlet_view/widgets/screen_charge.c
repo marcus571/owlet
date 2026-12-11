@@ -1,6 +1,4 @@
-// 充电屏 4 行×2 栏
-// 2026-12-11：整体左移 1px（左栏 x4→3、右栏 x84→83、分隔线 x80→79），
-// 缓解右栏顶格。左: PORT/ISET/IBAT/STAT  右: SOC/VBAT/mAh/TIME
+// 充电屏 4 行×2 栏；PORT 三分类 SDP/CDP/DCP（+UNK）
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -20,8 +18,9 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	lv_canvas_draw_rect(canvas, 79, 2, 1, 64, &line);
 
 	const char *port = "UNK";
-	if (s->vbus_stat == 1) port = "USB";
-	else if (s->vbus_stat == 3) port = "CHG";
+	if (s->vbus_stat == 1) port = "SDP";
+	else if (s->vbus_stat == 2) port = "CDP";
+	else if (s->vbus_stat == 3) port = "DCP";
 	snprintf(t, sizeof(t), "PORT:%s", port);
 	lv_canvas_draw_text(canvas, 3, 2, 76, &ld, t);
 
