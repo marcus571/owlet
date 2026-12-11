@@ -1,4 +1,5 @@
-// 充电屏 4 行×2 栏；PORT 三分类 SDP/CDP/DCP（+UNK）
+// 充电屏 4 行×2 栏
+// 2026-12-11：PORT 显示改通俗标签 USB(SDP)/USBH(CDP)/CHG(DCP)；配置项名不变。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -18,9 +19,9 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	lv_canvas_draw_rect(canvas, 79, 2, 1, 64, &line);
 
 	const char *port = "UNK";
-	if (s->vbus_stat == 1) port = "SDP";
-	else if (s->vbus_stat == 2) port = "CDP";
-	else if (s->vbus_stat == 3) port = "DCP";
+	if (s->vbus_stat == 1) port = "USB";
+	else if (s->vbus_stat == 2) port = "USBH";
+	else if (s->vbus_stat == 3) port = "CHG";
 	snprintf(t, sizeof(t), "PORT:%s", port);
 	lv_canvas_draw_text(canvas, 3, 2, 76, &ld, t);
 
