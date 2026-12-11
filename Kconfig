@@ -1,7 +1,6 @@
 # ============================================================
 # 仓库根 Kconfig
-# 2026-12-09：BQ25890H（0x6A，ICHG 64mA 步进、IINDPM 50mA 步进偏移100）；
-# 新增 SAMPLE_MS（mAh 积分/显示采样周期）。
+# 2026-12-11：三分类 SDP/CDP/DCP，各设输入限流与充电电流。
 # ============================================================
 config OWLET_BLE_LED
 	bool "Owlet 指示灯驱动（蓝牙 + 可选锁定灯）"
@@ -26,7 +25,7 @@ menuconfig OWLET_USB_CHARGER_SWITCH
 	bool "Owlet USB 充电器自动识别与电流配置"
 	default y
 	help
-	  BQ25890H：ICHG 设电池电流、IINLIM 设输入上限、EN_ILIM 切安全/快充档。
+	  BQ25890H 按 VBUS_STAT 三分类 SDP/CDP/DCP，各设 IINLIM 与 ICHG。
 
 if OWLET_USB_CHARGER_SWITCH
 config OWLET_CHARGER_I2C_ADDR
@@ -35,20 +34,27 @@ config OWLET_CHARGER_I2C_ADDR
 config OWLET_CHARGER_DEFAULT_ICHG_MA
 	int "插入瞬间回读失败时显示用默认充电电流 (mA)"
 	default 500
-config OWLET_CHARGER_SDP_ICHG_MA
-	int "电脑 USB 口 (SDP) 电池充电电流 (mA)，64mA 步进"
-	default 500
 config OWLET_CHARGER_SDP_IINDPM_MA
-	int "电脑 USB 口 (SDP) 输入电流上限 (mA)，50mA 步进偏移100"
+	int "SDP 输入电流上限 (mA)"
 	default 500
 	range 100 3250
-config OWLET_CHARGER_DCP_ICHG_MA
-	int "专用充电器 (DCP) 电池充电电流 (mA)，64mA 步进"
-	default 1200
+config OWLET_CHARGER_SDP_ICHG_MA
+	int "SDP 电池充电电流 (mA)，64mA 步进"
+	default 500
+config OWLET_CHARGER_CDP_IINDPM_MA
+	int "CDP 输入电流上限 (mA)"
+	default 1500
+	range 100 3250
+config OWLET_CHARGER_CDP_ICHG_MA
+	int "CDP 电池充电电流 (mA)，64mA 步进"
+	default 800
 config OWLET_CHARGER_DCP_IINDPM_MA
-	int "专用充电器 (DCP) 输入电流上限 (mA)，50mA 步进偏移100"
+	int "DCP 输入电流上限 (mA)"
 	default 2400
 	range 100 3250
+config OWLET_CHARGER_DCP_ICHG_MA
+	int "DCP 电池充电电流 (mA)，64mA 步进"
+	default 1200
 config OWLET_CHARGER_SAMPLE_MS
 	int "充电采样/mAh 积分周期 (ms)"
 	default 1000
