@@ -15,7 +15,7 @@
         rgb_encoder: rgb_encoder {
             compatible = "zmk,behavior-sensor-rotate";
             #sensor-binding-cells = <0>;
-            bindings = <&rgb_ug RGB_BRI>, <&rgb_ug RGB_BRD>;
+            bindings = <&rgb_ug RGB_BRI>, <&rgb_ug RGB_BRD>;    // <-- EC11旋转编码器关键设置：反相对调顺序
         };
     };
 
@@ -37,7 +37,7 @@
                 &rgb_ug RGB_SAD &rgb_ug RGB_SAI &rgb_ug RGB_HUD &rgb_ug RGB_HUI
                 &screen_swap  &rgb_ug RGB_TOG &bt BT_CLR_ALL  &bootloader
             >;
-            sensor-bindings = <&rgb_encoder>;
+            sensor-bindings = <&rgb_encoder>;                // <-- EC11旋转编码器关键设置：反相对调顺序
         };
     };
 };
