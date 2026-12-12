@@ -1,7 +1,8 @@
 /*
  * owlet_usb_switch.c
- * 2026-12-11：新增电池温度（REG10 TS% → NTC 阻值 → 103JT R-T 表插值，整数摄氏）。
- * 其余同前：三分类 SDP/CDP/DCP、软启动、THERM=REG0E bit7、关 MaxCharge/HVDCP、每轮自愈。
+ * 2026-12-12：关 ICO（REG02 bit4=0）+ 固定绝对 VINDPM 4.4V（REG0D=0x92），
+ * 消除输入限流/电压门限的自动调整，排查 1.2A 前段反复重试。
+ * 其余：三分类、软启动、THERM=REG0E bit7、关 MaxCharge/HVDCP、每轮自愈、温度。
  */
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -28,6 +29,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG07          0x07
 #define REG09          0x09
 #define REG0B          0x0B
+#define REG0D          0x0D
 #define REG0E          0x0E
 #define REG10          0x10
 #define REG12          0x12
@@ -36,6 +38,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG00_EN_HIZ        BIT(7)
 #define REG00_EN_ILIM       BIT(6)
 #define REG02_CONV_RATE     BIT(6)
+#define REG02_ICO_EN        BIT(4)
 #define REG02_HVDCP_EN      BIT(3)
 #define REG02_MAXC_EN       BIT(2)
 #define REG03_WD_RST        BIT(6)
@@ -43,8 +46,11 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG04_ICHG_MASK     0x7F
 #define REG07_STAT_DIS      BIT(6)
 #define REG09_BATFET_DIS    BIT(5)
+#define REG0D_FORCE_VINDPM  BIT(7)
 #define REG0E_THERM_STAT    BIT(7)
 #define REG12_IBAT_MASK     0x7F
+
+#define VINDPM_ABS_4V4      0x92   /* FORCE_VINDPM=1 + 4.4V(0x12) */
 
 #define MAX17048_ADDR       0x36
 #define MAX17048_REG_VCELL  0x02
@@ -54,7 +60,6 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define OWLET_INT_REFRESH_MS   100
 #define OWLET_RAMP_STEP_MA     256
 
-/* TS 分压：REGN—5.23k—TS—(30.9k ∥ 103JT)—GND */
 #define TS_RT1_OHM   5230
 #define TS_RT2_OHM   30900
 
@@ -84,6 +89,9 @@ static void bq_feed_wdt(void) { uint8_t v; if (bq_read(REG03, &v) == 0) bq_write
 static void bq_clear_batfet_dis(void) {
 	uint8_t v; if (bq_read(REG09, &v) == 0 && (v & REG09_BATFET_DIS)) bq_write(REG09, v & ~REG09_BATFET_DIS);
 }
+static void bq_keep_abs_vindpm(void) {
+	uint8_t v; if (bq_read(REG0D, &v) == 0 && !(v & REG0D_FORCE_VINDPM)) bq_write(REG0D, VINDPM_ABS_4V4);
+}
 static void bq_force_enable(void) {
 	uint8_t v;
 	if (bq_read(REG00, &v) == 0 && (v & REG00_EN_HIZ)) bq_write(REG00, v & ~REG00_EN_HIZ);
@@ -94,9 +102,10 @@ static void bq_init(void) {
 	uint8_t v;
 	if (bq_read(REG02, &v) == 0) {
 		v |= REG02_CONV_RATE;
-		v &= ~(REG02_MAXC_EN | REG02_HVDCP_EN);
+		v &= ~(REG02_ICO_EN | REG02_MAXC_EN | REG02_HVDCP_EN);  /* 关 ICO + 高压握手 */
 		bq_write(REG02, v);
 	}
+	bq_write(REG0D, VINDPM_ABS_4V4);   /* 固定绝对 VINDPM 4.4V */
 	bq_force_enable();
 	bq_clear_batfet_dis();
 	bq_feed_wdt();
@@ -141,14 +150,12 @@ static uint16_t read_vbat_mv(void) {
 }
 static uint8_t read_soc(void) { uint8_t s = zmk_battery_state_of_charge(); return s > 100 ? 0 : s; }
 
-/* 103JT R-T 表（℃, Ω），降阻升温 */
 static const int16_t ntc_t[] = { -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80 };
 static const uint32_t ntc_r[] = { 71020, 43670, 27700, 18070, 12110, 8301, 5811, 4147, 3011, 2224, 1668 };
 
 static int16_t read_temp_c(void) {
 	uint8_t v;
 	if (bq_read_retry(REG10, &v) != 0) return INT16_MIN;
-	/* TSPCT: 偏移21%、量程21~80%、7位 → 千分比 */
 	uint32_t pct_milli = 21000u + (uint32_t)(v & 0x7F) * 59000u / 127u;
 	if (pct_milli >= 99000u) return INT16_MIN;
 	uint32_t rpar = (uint32_t)TS_RT1_OHM * pct_milli / (100000u - pct_milli);
@@ -202,6 +209,7 @@ static void sample_handler(struct k_work *work) {
 
 	bq_feed_wdt();
 	bq_clear_batfet_dis();
+	bq_keep_abs_vindpm();
 	bq_force_enable();
 
 	int64_t elapsed = now - charge_start_time;
