@@ -27,13 +27,13 @@
 		label = "LEFT_ENCODER";
 		a-gpios = <&gpio0 23 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
 		b-gpios = <&gpio1 1 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
-		steps = <80>;	// <-- 关键设置：脉冲数
+		steps = <80>;	// <-- EC11旋转编码器关键设置：脉冲数
 		status = "okay";
 	};
 	sensors: sensors {
 		compatible = "zmk,keymap-sensors";
 		sensors = <&left_encoder>;
-		triggers-per-rotation = <20>;	// <-- 关键设置：定位点数
+		triggers-per-rotation = <20>;	// <-- EC11旋转编码器关键设置：定位点数
 	};
 	default_transform: keymap_transform_0 {
 		compatible = "zmk,matrix-transform";
