@@ -2,13 +2,9 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-12 最终态（BQ25890H）：
- *  - 三分类 SDP/CDP/DCP（REG0B VBUS_STAT），输入限流 500/1500/2400、充电 500/800/1200；
- *  - 软启动：ICHG 从 500 每拍 +256mA 爬升，爬过 500 才清 EN_ILIM；
- *  - 关 ICO（固定 IINLIM）与 MaxCharge/HVDCP 高压握手；VINDPM 固定绝对 4.4V；
- *  - 每轮自愈：清 HIZ/BATFET_DIS/STAT_DIS、喂 BQ 看门狗、配置不符重写；
- *  - 1s 采样：IBAT 积分 mAh、REG10 换算电池温度、REG0E 热调节标志；
- *  - mAh 为本次插电会话累积，拔线清零。
+ * 2026-12-13：所有可调项移入 Kconfig/conf（源码不留设置）；TS 分压按 30.1k。
+ * 逻辑：三分类 SDP/CDP/DCP、软启动、关 ICO/MaxCharge/HVDCP、
+ * 固定绝对 VINDPM、每轮自愈/喂狗、1s 采样、mAh 积分、温度中位数+限幅。
  */
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -59,20 +55,8 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG0E_THERM_STAT    BIT(7)
 #define REG12_IBAT_MASK     0x7F
 
-/* FORCE_VINDPM=1 + 4.4V（偏移 2.6V、步进 0.1V，码 0x12） */
-#define VINDPM_ABS_4V4      0x92
-
 #define MAX17048_ADDR       0x36
 #define MAX17048_REG_VCELL  0x02
-
-#define OWLET_FIRST_DELAY_MS   2000
-#define OWLET_HID_REFRESH_MS   200
-#define OWLET_INT_REFRESH_MS   100
-#define OWLET_RAMP_STEP_MA     256
-
-/* TS 分压：REGN—5.23k—TS—(30.9k ∥ 103JT)—GND */
-#define TS_RT1_OHM   5230
-#define TS_RT2_OHM   30900
 
 static const struct device *i2c_dev = DEVICE_DT_GET(DT_BUS(BQ_NODE));
 static const struct gpio_dt_spec charger_int = GPIO_DT_SPEC_GET(BQ_NODE, int_gpios);
@@ -85,8 +69,9 @@ static uint64_t accum_uah;
 static bool powered;
 static bool hid_refreshed;
 static bool port_latched;
-static uint8_t port_type;      /* 0=UNK 1=SDP 2=CDP 3=DCP */
+static uint8_t port_type;
 static uint16_t ramp_ichg;
+static int16_t last_temp_c = INT16_MIN;
 static struct owlet_charger_state_changed ev;
 
 static int bq_read(uint8_t reg, uint8_t *val) {
@@ -107,6 +92,18 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
 	return -EIO;
 }
 
+/* VINDPM 编码：偏移 2.6V、步进 100mV、最小 3.9V(码 0x0D)，bit7=FORCE */
+static uint8_t vindpm_code_from_mv(uint16_t mv) {
+	int code = ((int)mv - 2600) / 100;
+	if (code < 0x0D) {
+		code = 0x0D;
+	}
+	if (code > 0x7F) {
+		code = 0x7F;
+	}
+	return (uint8_t)(0x80 | code);
+}
+
 static void bq_feed_wdt(void) {
 	uint8_t v;
 	if (bq_read(REG03, &v) == 0) {
@@ -123,8 +120,9 @@ static void bq_clear_batfet_dis(void) {
 
 static void bq_keep_abs_vindpm(void) {
 	uint8_t v;
-	if (bq_read(REG0D, &v) == 0 && !(v & REG0D_FORCE_VINDPM)) {
-		bq_write(REG0D, VINDPM_ABS_4V4);
+	uint8_t want = vindpm_code_from_mv(CONFIG_OWLET_CHARGER_VINDPM_MV);
+	if (bq_read(REG0D, &v) == 0 && v != want) {
+		bq_write(REG0D, want);
 	}
 }
 
@@ -148,7 +146,7 @@ static void bq_init(void) {
 		v &= ~(REG02_ICO_EN | REG02_MAXC_EN | REG02_HVDCP_EN);
 		bq_write(REG02, v);
 	}
-	bq_write(REG0D, VINDPM_ABS_4V4);
+	bq_keep_abs_vindpm();
 	bq_force_enable();
 	bq_clear_batfet_dis();
 	bq_feed_wdt();
@@ -160,9 +158,9 @@ static uint8_t detect_port(void) {
 		return 0;
 	}
 	switch ((v >> 5) & 0x07) {
-	case 1: return 1;                  /* SDP */
-	case 2: return 2;                  /* CDP */
-	case 3: case 4: case 6: return 3;  /* DCP / MaxCharge / 非标 */
+	case 1: return 1;
+	case 2: return 2;
+	case 3: case 4: case 6: return 3;
 	default: return 0;
 	}
 }
@@ -246,37 +244,87 @@ static uint8_t read_soc(void) {
 static const int16_t ntc_t[] = { -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80 };
 static const uint32_t ntc_r[] = { 71020, 43670, 27700, 18070, 12110, 8301, 5811, 4147, 3011, 2224, 1668 };
 
-static int16_t read_temp_c(void) {
-	uint8_t v;
-	if (bq_read_retry(REG10, &v) != 0) {
-		return INT16_MIN;
+/* 读 REG10 的 5 次中位数，抑制单次噪声 */
+static int read_tspct_median(uint8_t *out) {
+	uint8_t s[5];
+	for (int i = 0; i < 5; i++) {
+		if (bq_read_retry(REG10, &s[i]) != 0) {
+			return -EIO;
+		}
+		k_msleep(2);
 	}
+	for (int i = 1; i < 5; i++) {
+		uint8_t k = s[i];
+		int j = i - 1;
+		while (j >= 0 && s[j] > k) {
+			s[j + 1] = s[j];
+			j--;
+		}
+		s[j + 1] = k;
+	}
+	*out = s[2];
+	return 0;
+}
+
+static int16_t convert_tspct_to_c(uint8_t v) {
 	/* TSPCT：偏移 21%、量程 21~80%、7 位 → 千分比 */
 	uint32_t pct_milli = 21000u + (uint32_t)(v & 0x7F) * 59000u / 127u;
 	if (pct_milli >= 99000u) {
 		return INT16_MIN;
 	}
-	uint32_t rpar = (uint32_t)TS_RT1_OHM * pct_milli / (100000u - pct_milli);
-	if (rpar >= TS_RT2_OHM) {
+	/* TS 分压：REGN—RT1—TS—(RT2 ∥ NTC)—GND（RT1/RT2 来自配置） */
+	uint32_t rt1 = (uint32_t)CONFIG_OWLET_CHARGER_TS_RT1_OHM;
+	uint32_t rt2 = (uint32_t)CONFIG_OWLET_CHARGER_TS_RT2_OHM;
+	uint32_t rpar = rt1 * pct_milli / (100000u - pct_milli);
+	if (rpar >= rt2) {
 		return INT16_MIN;
 	}
-	uint32_t rntc = rpar * TS_RT2_OHM / (TS_RT2_OHM - rpar);
+	uint32_t rntc = rpar * rt2 / (rt2 - rpar);
 
 	const int n = (int)(sizeof(ntc_t) / sizeof(ntc_t[0]));
+	int16_t t;
 	if (rntc >= ntc_r[0]) {
-		return ntc_t[0];
-	}
-	if (rntc <= ntc_r[n - 1]) {
-		return ntc_t[n - 1];
-	}
-	for (int i = 0; i < n - 1; i++) {
-		if (rntc <= ntc_r[i] && rntc >= ntc_r[i + 1]) {
-			int32_t num = (int32_t)(ntc_r[i] - rntc) * (ntc_t[i + 1] - ntc_t[i]);
-			int32_t den = (int32_t)(ntc_r[i] - ntc_r[i + 1]);
-			return (int16_t)(ntc_t[i] + num / den);
+		t = ntc_t[0];
+	} else if (rntc <= ntc_r[n - 1]) {
+		t = ntc_t[n - 1];
+	} else {
+		t = INT16_MIN;
+		for (int i = 0; i < n - 1; i++) {
+			if (rntc <= ntc_r[i] && rntc >= ntc_r[i + 1]) {
+				int32_t num = (int32_t)(ntc_r[i] - rntc) * (ntc_t[i + 1] - ntc_t[i]);
+				int32_t den = (int32_t)(ntc_r[i] - ntc_r[i + 1]);
+				t = (int16_t)(ntc_t[i] + num / den);
+				break;
+			}
 		}
 	}
-	return INT16_MIN;
+	if (t == INT16_MIN) {
+		return INT16_MIN;
+	}
+	return (int16_t)(t + CONFIG_OWLET_CHARGER_TEMP_OFFSET_C);
+}
+
+static int16_t read_temp_c(void) {
+	uint8_t v;
+	if (read_tspct_median(&v) != 0) {
+		return last_temp_c;
+	}
+	int16_t t = convert_tspct_to_c(v);
+	if (t == INT16_MIN) {
+		return last_temp_c;
+	}
+	/* 限幅：每秒最多变化配置值，抑制噪声突跳 */
+	if (last_temp_c != INT16_MIN) {
+		int step = CONFIG_OWLET_CHARGER_TEMP_MAX_STEP_C;
+		int diff = (int)t - (int)last_temp_c;
+		if (diff > step) {
+			t = last_temp_c + step;
+		} else if (diff < -step) {
+			t = last_temp_c - step;
+		}
+	}
+	last_temp_c = t;
+	return t;
 }
 
 static void targets(uint8_t p, uint16_t *iindpm, uint16_t *ichg) {
@@ -305,9 +353,8 @@ static void apply_config(uint8_t p) {
 		write_iindpm(t_iindpm);
 	}
 
-	/* 软启动：从 500 逐拍爬向目标 */
 	if (ramp_ichg < t_ichg) {
-		ramp_ichg += OWLET_RAMP_STEP_MA;
+		ramp_ichg += CONFIG_OWLET_CHARGER_RAMP_STEP_MA;
 		if (ramp_ichg > t_ichg) {
 			ramp_ichg = t_ichg;
 		}
@@ -318,7 +365,6 @@ static void apply_config(uint8_t p) {
 		write_ichg(ramp_ichg);
 	}
 
-	/* SDP 恒钳 500；其余爬过 500 后才放开硬件钳位 */
 	set_en_ilim(p == 1 || ramp_ichg <= 500);
 	ev.vbus_stat = p;
 }
@@ -337,7 +383,6 @@ static void sample_handler(struct k_work *work) {
 		dt = 0;
 	}
 
-	/* 每轮自愈 */
 	bq_feed_wdt();
 	bq_clear_batfet_dis();
 	bq_keep_abs_vindpm();
@@ -350,8 +395,7 @@ static void sample_handler(struct k_work *work) {
 		if (p != 0) {
 			port_type = p;
 			port_latched = true;
-		} else if (elapsed >= OWLET_FIRST_DELAY_MS) {
-			/* 超时兜底：HID 就绪判 SDP，否则 DCP */
+		} else if (elapsed >= CONFIG_OWLET_CHARGER_FIRST_DELAY_MS) {
 			port_type = zmk_usb_is_hid_ready() ? 1 : 3;
 			port_latched = true;
 		}
@@ -383,7 +427,7 @@ static void publish_initial(void) {
 	ev.ichg_ma = CONFIG_OWLET_CHARGER_DEFAULT_ICHG_MA;
 	ev.battery_soc = read_soc();
 	ev.battery_voltage_mv = read_vbat_mv();
-	ev.battery_temp_c = INT16_MIN;
+	ev.battery_temp_c = (last_temp_c != INT16_MIN) ? last_temp_c : INT16_MIN;
 	raise_owlet_charger_state_changed(ev);
 }
 
@@ -401,17 +445,18 @@ static int usb_cb(const zmk_event_t *eh) {
 			port_type = 0;
 			ramp_ichg = 500;
 			accum_uah = 0;
+			last_temp_c = INT16_MIN;
 			charge_start_time = k_uptime_get();
 			last_sample_time = charge_start_time;
 
 			bq_init();
 			publish_initial();
-			k_work_reschedule(&sample_work, K_MSEC(OWLET_FIRST_DELAY_MS));
+			k_work_reschedule(&sample_work, K_MSEC(CONFIG_OWLET_CHARGER_FIRST_DELAY_MS));
 		}
 
 		if (!hid_refreshed && zmk_usb_is_hid_ready()) {
 			hid_refreshed = true;
-			k_work_reschedule(&sample_work, K_MSEC(OWLET_HID_REFRESH_MS));
+			k_work_reschedule(&sample_work, K_MSEC(CONFIG_OWLET_CHARGER_HID_REFRESH_MS));
 		}
 	} else {
 		powered = false;
@@ -433,7 +478,7 @@ static void int_isr(const struct device *dev, struct gpio_callback *cb, uint32_t
 	ARG_UNUSED(cb);
 	ARG_UNUSED(pins);
 	if (powered) {
-		k_work_schedule(&sample_work, K_MSEC(OWLET_INT_REFRESH_MS));
+		k_work_schedule(&sample_work, K_MSEC(CONFIG_OWLET_CHARGER_INT_REFRESH_MS));
 	}
 }
 
