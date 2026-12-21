@@ -2,9 +2,9 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-13：所有可调项移入 Kconfig/conf（源码不留设置）；TS 分压按 30.1k。
- * 逻辑：三分类 SDP/CDP/DCP、软启动、关 ICO/MaxCharge/HVDCP、
- * 固定绝对 VINDPM、每轮自愈/喂狗、1s 采样、mAh 积分、温度中位数+限幅。
+ * 2026-12-21：温度改 0.1℃ 单位输出（battery_temp_dc），供屏幕一位小数显示。
+ * 其余同 12-13：三分类、软启动、关 ICO/MaxCharge/HVDCP、固定 VINDPM、
+ * 每轮自愈/喂狗、1s 采样、mAh 积分、温度中位数+限幅；设置全在 Kconfig/conf。
  */
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -71,7 +71,7 @@ static bool hid_refreshed;
 static bool port_latched;
 static uint8_t port_type;
 static uint16_t ramp_ichg;
-static int16_t last_temp_c = INT16_MIN;
+static int16_t last_temp_dc = INT16_MIN;
 static struct owlet_charger_state_changed ev;
 
 static int bq_read(uint8_t reg, uint8_t *val) {
@@ -92,7 +92,6 @@ static int bq_read_retry(uint8_t reg, uint8_t *val) {
 	return -EIO;
 }
 
-/* VINDPM 编码：偏移 2.6V、步进 100mV、最小 3.9V(码 0x0D)，bit7=FORCE */
 static uint8_t vindpm_code_from_mv(uint16_t mv) {
 	int code = ((int)mv - 2600) / 100;
 	if (code < 0x0D) {
@@ -244,7 +243,6 @@ static uint8_t read_soc(void) {
 static const int16_t ntc_t[] = { -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80 };
 static const uint32_t ntc_r[] = { 71020, 43670, 27700, 18070, 12110, 8301, 5811, 4147, 3011, 2224, 1668 };
 
-/* 读 REG10 的 5 次中位数，抑制单次噪声 */
 static int read_tspct_median(uint8_t *out) {
 	uint8_t s[5];
 	for (int i = 0; i < 5; i++) {
@@ -266,13 +264,12 @@ static int read_tspct_median(uint8_t *out) {
 	return 0;
 }
 
-static int16_t convert_tspct_to_c(uint8_t v) {
-	/* TSPCT：偏移 21%、量程 21~80%、7 位 → 千分比 */
+/* 返回 0.1℃ 单位（deci-℃） */
+static int16_t convert_tspct_to_dc(uint8_t v) {
 	uint32_t pct_milli = 21000u + (uint32_t)(v & 0x7F) * 59000u / 127u;
 	if (pct_milli >= 99000u) {
 		return INT16_MIN;
 	}
-	/* TS 分压：REGN—RT1—TS—(RT2 ∥ NTC)—GND（RT1/RT2 来自配置） */
 	uint32_t rt1 = (uint32_t)CONFIG_OWLET_CHARGER_TS_RT1_OHM;
 	uint32_t rt2 = (uint32_t)CONFIG_OWLET_CHARGER_TS_RT2_OHM;
 	uint32_t rpar = rt1 * pct_milli / (100000u - pct_milli);
@@ -284,16 +281,16 @@ static int16_t convert_tspct_to_c(uint8_t v) {
 	const int n = (int)(sizeof(ntc_t) / sizeof(ntc_t[0]));
 	int16_t t;
 	if (rntc >= ntc_r[0]) {
-		t = ntc_t[0];
+		t = (int16_t)(ntc_t[0] * 10);
 	} else if (rntc <= ntc_r[n - 1]) {
-		t = ntc_t[n - 1];
+		t = (int16_t)(ntc_t[n - 1] * 10);
 	} else {
 		t = INT16_MIN;
 		for (int i = 0; i < n - 1; i++) {
 			if (rntc <= ntc_r[i] && rntc >= ntc_r[i + 1]) {
-				int32_t num = (int32_t)(ntc_r[i] - rntc) * (ntc_t[i + 1] - ntc_t[i]);
+				int32_t num = (int32_t)(ntc_r[i] - rntc) * (ntc_t[i + 1] - ntc_t[i]) * 10;
 				int32_t den = (int32_t)(ntc_r[i] - ntc_r[i + 1]);
-				t = (int16_t)(ntc_t[i] + num / den);
+				t = (int16_t)(ntc_t[i] * 10 + num / den);
 				break;
 			}
 		}
@@ -301,29 +298,28 @@ static int16_t convert_tspct_to_c(uint8_t v) {
 	if (t == INT16_MIN) {
 		return INT16_MIN;
 	}
-	return (int16_t)(t + CONFIG_OWLET_CHARGER_TEMP_OFFSET_C);
+	return (int16_t)(t + CONFIG_OWLET_CHARGER_TEMP_OFFSET_C * 10);
 }
 
-static int16_t read_temp_c(void) {
+static int16_t read_temp_dc(void) {
 	uint8_t v;
 	if (read_tspct_median(&v) != 0) {
-		return last_temp_c;
+		return last_temp_dc;
 	}
-	int16_t t = convert_tspct_to_c(v);
+	int16_t t = convert_tspct_to_dc(v);
 	if (t == INT16_MIN) {
-		return last_temp_c;
+		return last_temp_dc;
 	}
-	/* 限幅：每秒最多变化配置值，抑制噪声突跳 */
-	if (last_temp_c != INT16_MIN) {
-		int step = CONFIG_OWLET_CHARGER_TEMP_MAX_STEP_C;
-		int diff = (int)t - (int)last_temp_c;
+	if (last_temp_dc != INT16_MIN) {
+		int step = CONFIG_OWLET_CHARGER_TEMP_MAX_STEP_C * 10;
+		int diff = (int)t - (int)last_temp_dc;
 		if (diff > step) {
-			t = last_temp_c + step;
+			t = last_temp_dc + step;
 		} else if (diff < -step) {
-			t = last_temp_c - step;
+			t = last_temp_dc - step;
 		}
 	}
-	last_temp_c = t;
+	last_temp_dc = t;
 	return t;
 }
 
@@ -415,7 +411,7 @@ static void sample_handler(struct k_work *work) {
 	ev.charged_mah = (uint32_t)(accum_uah / 1000ULL);
 	ev.battery_soc = read_soc();
 	ev.battery_voltage_mv = read_vbat_mv();
-	ev.battery_temp_c = read_temp_c();
+	ev.battery_temp_dc = read_temp_dc();
 	ev.charge_duration_s = (uint32_t)(elapsed / 1000);
 
 	raise_owlet_charger_state_changed(ev);
@@ -427,7 +423,7 @@ static void publish_initial(void) {
 	ev.ichg_ma = CONFIG_OWLET_CHARGER_DEFAULT_ICHG_MA;
 	ev.battery_soc = read_soc();
 	ev.battery_voltage_mv = read_vbat_mv();
-	ev.battery_temp_c = (last_temp_c != INT16_MIN) ? last_temp_c : INT16_MIN;
+	ev.battery_temp_dc = (last_temp_dc != INT16_MIN) ? last_temp_dc : INT16_MIN;
 	raise_owlet_charger_state_changed(ev);
 }
 
@@ -445,7 +441,7 @@ static int usb_cb(const zmk_event_t *eh) {
 			port_type = 0;
 			ramp_ichg = 500;
 			accum_uah = 0;
-			last_temp_c = INT16_MIN;
+			last_temp_dc = INT16_MIN;
 			charge_start_time = k_uptime_get();
 			last_sample_time = charge_start_time;
 
