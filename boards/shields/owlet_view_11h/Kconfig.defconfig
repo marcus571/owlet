@@ -16,12 +16,13 @@ choice ZMK_DISPLAY_STATUS_SCREEN
 endchoice
 config LV_Z_MEM_POOL_SIZE
 	default 4096
-config OWLET_VIEW_VERTICAL
-	bool "Vertical (portrait) layout"
-	default n
-if ZMK_DISPLAY_STATUS_SCREEN_CUSTOM
+
+# 单独定义、只 depends on SHIELD（勿套 if CUSTOM，否则自环）
 config ZMK_DISPLAY_STATUS_SCREEN_CUSTOM
+	bool
 	imply OWLET_VIEW_WIDGET_STATUS
+	depends on SHIELD_OWLET_VIEW_11H
+
 config OWLET_VIEW_WIDGET_STATUS
 	bool "Owlet view status widget"
 	select LV_USE_LABEL
@@ -30,5 +31,7 @@ config OWLET_VIEW_WIDGET_STATUS
 	select LV_USE_ANIMATION
 config OWLET_VIEW_WIDGET_INVERTED
 	bool "Invert display colors"
-endif
+config OWLET_VIEW_VERTICAL
+	bool "Vertical (portrait) layout"
+	default n
 endif
