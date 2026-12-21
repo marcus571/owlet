@@ -2,13 +2,15 @@
 #include <lvgl.h>
 #include <zmk/endpoints.h>
 
-/* 逻辑画布：竖屏 68x160，横屏 160x68；物理面板旋转由 LVGL sw_rotate 处理 */
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-#define SCREEN_CANVAS_W 68
-#define SCREEN_CANVAS_H 160
-#else
+/* 可见画布=面板 160x68；竖屏逻辑布局 68x160 画在离屏画布，再 transform 旋转进可见画布 */
 #define SCREEN_CANVAS_W 160
 #define SCREEN_CANVAS_H 68
+#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+#define LAYOUT_W 68
+#define LAYOUT_H 160
+#else
+#define LAYOUT_W 160
+#define LAYOUT_H 68
 #endif
 
 #define LVGL_BACKGROUND \
