@@ -1,5 +1,7 @@
 include:
   - board: owlet
-    shield: owlet_0 owlet_view
-    artifact-name: owlet_0-zmk
-    cmake_args: ""
+    shield: owlet_0 owlet_view_11h
+    artifact-name: owlet_0-zmk-11h
+  - board: owlet
+    shield: owlet_0 owlet_view_11v
+    artifact-name: owlet_0-zmk-11v
