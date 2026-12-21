@@ -1,5 +1,4 @@
-// 2026-12-22：竖屏旋转改为按 1bit 打包操作（LV_COLOR_DEPTH=1，TRUE_COLOR 每像素1bit）。
-// 修复"半幅内容+半幅反相图标"：旧版按每像素1字节读写导致 stride 错位/越界。
+// 2026-12-22：竖屏改用 LVGL sw_rotate 官方软件旋转，去掉手写 rotate/离屏画布。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -37,54 +36,17 @@ static void draw_separator(lv_obj_t *canvas) {
 #endif
 }
 
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-/* 1-bit 打包读写：stride=(w+7)/8，MSB-first */
-#define SRC_STRIDE ((LAYOUT_W + 7) / 8)
-#define DST_STRIDE ((SCREEN_CANVAS_W + 7) / 8)
-static inline int src_bit(const uint8_t *s, int sx, int sy) {
-	return (s[sy * SRC_STRIDE + (sx >> 3)] >> (7 - (sx & 7))) & 1;
-}
-static inline void dst_bit(uint8_t *d, int x, int y, int v) {
-	int idx = y * DST_STRIDE + (x >> 3);
-	uint8_t mask = (uint8_t)(1u << (7 - (x & 7)));
-	if (v) d[idx] |= mask; else d[idx] &= (uint8_t)~mask;
-}
-/* 顺时针90°：横屏左=竖屏上。dst 160x68, src 68x160 */
-static void rotate_cw(lv_obj_t *dst, lv_obj_t *src) {
-	const uint8_t *s = (const uint8_t *)lv_canvas_get_img(src)->data;
-	uint8_t *d = (uint8_t *)lv_canvas_get_img(dst)->data;
-	for (int x = 0; x < SCREEN_CANVAS_W; x++)
-		for (int y = 0; y < SCREEN_CANVAS_H; y++)
-			dst_bit(d, x, y, src_bit(s, y, LAYOUT_H - 1 - x));
-}
-/* 备用逆时针90° */
-static void rotate_ccw(lv_obj_t *dst, lv_obj_t *src) {
-	const uint8_t *s = (const uint8_t *)lv_canvas_get_img(src)->data;
-	uint8_t *d = (uint8_t *)lv_canvas_get_img(dst)->data;
-	for (int x = 0; x < SCREEN_CANVAS_W; x++)
-		for (int y = 0; y < SCREEN_CANVAS_H; y++)
-			dst_bit(d, x, y, src_bit(s, LAYOUT_W - 1 - y, x));
-}
-#endif
-
 static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
-	lv_obj_t *vis = lv_obj_get_child(widget_obj, 0);
-	lv_obj_t *t = vis;
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	t = w->vcanvas;
-#endif
-	fill_background(t);
+	lv_obj_t *canvas = lv_obj_get_child(widget_obj, 0);
+	fill_background(canvas);
 	if (w->current_screen == SCREEN_0) {
-		draw_battery_status(t, &w->state);
-		draw_output_status(t, &w->state);
-		draw_layer_status(t, &w->state);
-		draw_separator(t);
+		draw_battery_status(canvas, &w->state);
+		draw_output_status(canvas, &w->state);
+		draw_layer_status(canvas, &w->state);
+		draw_separator(canvas);
 	} else {
-		draw_charge_screen(t, &current_charger_state);
+		draw_charge_screen(canvas, &current_charger_state);
 	}
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	rotate_cw(vis, t);   /* 方向反改 rotate_ccw(vis, t); */
-#endif
 	lv_obj_invalidate(widget_obj);
 }
 
@@ -201,10 +163,6 @@ int zmk_widget_screen_init(struct zmk_widget_screen *w, lv_obj_t *parent) {
 	lv_obj_t *canvas = lv_canvas_create(w->obj);
 	lv_obj_align(canvas, LV_ALIGN_TOP_LEFT, 0, 0);
 	lv_canvas_set_buffer(canvas, w->cbuf, SCREEN_CANVAS_W, SCREEN_CANVAS_H, LV_IMG_CF_TRUE_COLOR);
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	w->vcanvas = lv_canvas_create(NULL);
-	lv_canvas_set_buffer(w->vcanvas, w->vbuf, LAYOUT_W, LAYOUT_H, LV_IMG_CF_TRUE_COLOR);
-#endif
 	sys_slist_append(&widgets, &w->node);
 	widget_battery_status_init(); widget_layer_status_init(); widget_output_status_init(); widget_charger_status_init();
 	struct status_state init = {0};
