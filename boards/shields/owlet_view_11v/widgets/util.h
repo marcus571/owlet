@@ -2,12 +2,16 @@
 #include <lvgl.h>
 #include <zmk/endpoints.h>
 
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-#define SCREEN_CANVAS_W 68
-#define SCREEN_CANVAS_H 160
-#else
+/* 可见画布=面板物理尺寸（ls0xx 按此扫描） */
 #define SCREEN_CANVAS_W 160
 #define SCREEN_CANVAS_H 68
+/* 逻辑布局尺寸：竖屏 68x160，横屏 160x68 */
+#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+#define LAYOUT_W 68
+#define LAYOUT_H 160
+#else
+#define LAYOUT_W 160
+#define LAYOUT_H 68
 #endif
 
 #define LVGL_BACKGROUND \
