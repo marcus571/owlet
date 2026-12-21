@@ -1,0 +1,24 @@
+/*
+ * 2026-12-09：屏幕 LDO 使能改 P1.09（XC6220B331MR CE，高有效）。
+ */
+&nice_view_spi {
+	status = "okay";
+	nice_view: ls0xx@0 {
+		compatible = "sharp,ls0xx";
+		spi-max-frequency = <1000000>;
+		reg = <0>;
+		width = <160>;
+		height = <68>;
+	};
+};
+
+/ {
+	chosen { zephyr,display = &nice_view; };
+	behaviors {
+		screen_swap: screen_swap { compatible = "zmk,behavior-screen-swap"; #binding-cells = <0>; };
+	};
+	screen_power: screen-power {
+		compatible = "owlet,screen-power";
+		enable-gpios = <&gpio1 9 GPIO_ACTIVE_HIGH>;
+	};
+};
