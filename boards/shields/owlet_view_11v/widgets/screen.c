@@ -1,5 +1,4 @@
-// 2026-12-22：竖屏用 LVGL v8 lv_canvas_transform 旋转离屏竖画布进横画布（兼容 ZMK v0.3）。
-// 修正：pivot/offset 传指针（&pivot/&offset）。
+// 2026-12-22：竖屏用 LVGL v8 lv_canvas_transform（9参：offset_x/y, pivot_x/y 为标量）。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -62,10 +61,13 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 	dsc.header.h = LAYOUT_H;
 	dsc.data_size = LAYOUT_W * LAYOUT_H;
 	dsc.data = (const uint8_t *)w->vbuf;
-	lv_point_t pivot = { LAYOUT_W / 2, LAYOUT_H / 2 };
-	lv_point_t offset = { SCREEN_CANVAS_W / 2, SCREEN_CANVAS_H / 2 };
-	/* 900=顺时针90°(横屏左=竖屏上)；方向反改 2700。pivot/offset 传指针 */
-	lv_canvas_transform(vis, &dsc, 900, LV_IMG_ZOOM_NONE, &pivot, &offset, false);
+	lv_coord_t pivot_x = LAYOUT_W / 2;
+	lv_coord_t pivot_y = LAYOUT_H / 2;
+	lv_coord_t offset_x = SCREEN_CANVAS_W / 2 - LAYOUT_W / 2;
+	lv_coord_t offset_y = SCREEN_CANVAS_H / 2 - LAYOUT_H / 2;
+	/* 900=顺时针90°(横屏左=竖屏上)；方向反改 2700 */
+	lv_canvas_transform(vis, &dsc, 900, LV_IMG_ZOOM_NONE,
+	                    offset_x, offset_y, pivot_x, pivot_y, false);
 #endif
 	lv_obj_invalidate(widget_obj);
 }
