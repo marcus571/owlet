@@ -1,6 +1,6 @@
 // 充电屏 4 行×2 栏
-// 2026-12-11：左栏第四行 STAT 改 TEMP（电池摄氏温度，整数+大写C）；
-// PORT 显示 USB/USBH/CHG。
+// 2026-12-21：IBAT 改名 ICHG（仍为实时充电电流）；右栏 VBAT 与 mAh 互换；
+// TEMP 保留一位小数（battery_temp_dc，0.1℃）。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -32,20 +32,25 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	lv_canvas_draw_text(canvas, 3, 18, 76, &ld, t);
 
 	fmt_current(cur, sizeof(cur), s->ibat_ma);
-	snprintf(t, sizeof(t), "IBAT:%s", cur);
+	snprintf(t, sizeof(t), "ICHG:%s", cur);
 	lv_canvas_draw_text(canvas, 3, 34, 76, &ld, t);
 
-	if (s->battery_temp_c == INT16_MIN) snprintf(t, sizeof(t), "TEMP:--C");
-	else snprintf(t, sizeof(t), "TEMP:%dC", (int)s->battery_temp_c);
+	if (s->battery_temp_dc == INT16_MIN) {
+		snprintf(t, sizeof(t), "TEMP:--C");
+	} else {
+		int v = (int)s->battery_temp_dc;
+		if (v < 0) snprintf(t, sizeof(t), "TEMP:-%d.%dC", (-v) / 10, (-v) % 10);
+		else snprintf(t, sizeof(t), "TEMP:%d.%dC", v / 10, v % 10);
+	}
 	lv_canvas_draw_text(canvas, 3, 50, 76, &ld, t);
 
 	snprintf(t, sizeof(t), "SOC:%u%%", s->battery_soc);
 	lv_canvas_draw_text(canvas, 83, 2, 76, &ld, t);
 
-	snprintf(t, sizeof(t), "VBAT:%u.%02uV", s->battery_voltage_mv / 1000, (s->battery_voltage_mv % 1000) / 10);
+	snprintf(t, sizeof(t), "mAh:%u", (unsigned)s->charged_mah);
 	lv_canvas_draw_text(canvas, 83, 18, 76, &ld, t);
 
-	snprintf(t, sizeof(t), "mAh:%u", (unsigned)s->charged_mah);
+	snprintf(t, sizeof(t), "VBAT:%u.%02uV", s->battery_voltage_mv / 1000, (s->battery_voltage_mv % 1000) / 10);
 	lv_canvas_draw_text(canvas, 83, 34, 76, &ld, t);
 
 	uint32_t sec = s->charge_duration_s, h = sec / 3600, m = (sec / 60) % 60;
