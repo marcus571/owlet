@@ -1,6 +1,6 @@
 # ============================================================
 # 仓库根 Kconfig
-# 2026-12-21：新增 OWLET_BATTERY_ALERT（MAX17048 低电量报警，共享模块）。
+# 2026-12-21：新增 OWLET_CHARGER_OVHT_C（电池过热显示 OVHT 阈值，对齐 BQ T5=60℃）。
 # ============================================================
 config OWLET_BLE_LED
 	bool "Owlet 指示灯驱动（蓝牙 + 可选锁定灯）"
@@ -88,6 +88,10 @@ config OWLET_CHARGER_TEMP_MAX_STEP_C
 	int "电池温度每秒最大变化 (℃)，抑制噪声"
 	default 1
 	range 1 10
+config OWLET_CHARGER_OVHT_C
+	int "电池过热阈值 (℃)，达到则 TEMP 显示 OVHT（对齐 BQ T5=60）"
+	default 60
+	range 40 120
 endif
 
 menuconfig OWLET_BATTERY_ALERT
