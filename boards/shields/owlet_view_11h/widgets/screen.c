@@ -1,5 +1,5 @@
-// 2026-12-21：竖屏=离屏竖画布+软件旋转90°写入横画布（ls0xx 不随 LVGL rotation）。
-// 修正：LVGL v8 用 lv_canvas_get_img()->data 取缓冲（无 lv_canvas_get_buf）。
+// 2026-12-21：竖屏=离屏竖画布+软件旋转写入横画布。
+// 修正旋转索引：顺时针 dst(x,y)=src(y, LAYOUT_H-1-x)，避免越界垃圾与方向错。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -38,13 +38,23 @@ static void draw_separator(lv_obj_t *canvas) {
 }
 
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-/* 竖画布(68x160) 顺时针90° → 横画布(160x68)：横屏左=竖屏上 */
+/* 顺时针90°：横屏左=竖屏上。dst 160x68, src 68x160 */
 static void rotate_cw(lv_obj_t *dst, lv_obj_t *src) {
 	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_img(src)->data;
 	lv_color_t *d = (lv_color_t *)lv_canvas_get_img(dst)->data;
 	for (int x = 0; x < SCREEN_CANVAS_W; x++) {
 		for (int y = 0; y < SCREEN_CANVAS_H; y++) {
-			d[y * SCREEN_CANVAS_W + x] = s[(LAYOUT_W - 1 - x) * LAYOUT_W + y];
+			d[y * SCREEN_CANVAS_W + x] = s[(LAYOUT_H - 1 - x) * LAYOUT_W + y];
+		}
+	}
+}
+/* 备用逆时针90°：若烧后方向仍反，把 draw_all 里 rotate_cw 改调 rotate_ccw */
+static void rotate_ccw(lv_obj_t *dst, lv_obj_t *src) {
+	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_img(src)->data;
+	lv_color_t *d = (lv_color_t *)lv_canvas_get_img(dst)->data;
+	for (int x = 0; x < SCREEN_CANVAS_W; x++) {
+		for (int y = 0; y < SCREEN_CANVAS_H; y++) {
+			d[y * SCREEN_CANVAS_W + x] = s[x * LAYOUT_W + (LAYOUT_W - 1 - y)];
 		}
 	}
 }
@@ -66,7 +76,7 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 		draw_charge_screen(t, &current_charger_state);
 	}
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	rotate_cw(vis, t);
+	rotate_cw(vis, t);   /* 方向反就改 rotate_ccw(vis, t); */
 #endif
 	lv_obj_invalidate(widget_obj);
 }
