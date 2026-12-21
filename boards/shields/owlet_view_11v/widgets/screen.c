@@ -76,7 +76,7 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 		draw_charge_screen(t, &current_charger_state);
 	}
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	rotate_cw(vis, t);   /* 方向反就改 rotate_ccw(vis, t); */
+	rotate_ccw(vis, t);   /* 方向反就改 rotate_ccw(vis, t); */
 #endif
 	lv_obj_invalidate(widget_obj);
 }
