@@ -1,3 +1,5 @@
+// 2026-12-21：竖屏改为"离屏竖画布 + 软件旋转90°写入横画布"，
+// 因 ls0xx 不随 LVGL rotation 旋转输出。横屏路径不变。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -35,17 +37,37 @@ static void draw_separator(lv_obj_t *canvas) {
 #endif
 }
 
-static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
-	lv_obj_t *canvas = lv_obj_get_child(widget_obj, 0);
-	fill_background(canvas);
-	if (w->current_screen == SCREEN_0) {
-		draw_battery_status(canvas, &w->state);
-		draw_output_status(canvas, &w->state);
-		draw_layer_status(canvas, &w->state);
-		draw_separator(canvas);
-	} else {
-		draw_charge_screen(canvas, &current_charger_state);
+#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+/* 竖画布(68x160) 顺时针90° → 横画布(160x68)：横屏左=竖屏上 */
+static void rotate_cw(lv_obj_t *dst, lv_obj_t *src) {
+	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_buf(src);
+	lv_color_t *d = (lv_color_t *)lv_canvas_get_buf(dst);
+	for (int x = 0; x < SCREEN_CANVAS_W; x++) {
+		for (int y = 0; y < SCREEN_CANVAS_H; y++) {
+			d[y * SCREEN_CANVAS_W + x] = s[(LAYOUT_W - 1 - x) * LAYOUT_W + y];
+		}
 	}
+}
+#endif
+
+static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
+	lv_obj_t *vis = lv_obj_get_child(widget_obj, 0);
+	lv_obj_t *t = vis;
+#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+	t = w->vcanvas;
+#endif
+	fill_background(t);
+	if (w->current_screen == SCREEN_0) {
+		draw_battery_status(t, &w->state);
+		draw_output_status(t, &w->state);
+		draw_layer_status(t, &w->state);
+		draw_separator(t);
+	} else {
+		draw_charge_screen(t, &current_charger_state);
+	}
+#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+	rotate_cw(vis, t);
+#endif
 	lv_obj_invalidate(widget_obj);
 }
 
@@ -162,6 +184,10 @@ int zmk_widget_screen_init(struct zmk_widget_screen *w, lv_obj_t *parent) {
 	lv_obj_t *canvas = lv_canvas_create(w->obj);
 	lv_obj_align(canvas, LV_ALIGN_TOP_LEFT, 0, 0);
 	lv_canvas_set_buffer(canvas, w->cbuf, SCREEN_CANVAS_W, SCREEN_CANVAS_H, LV_IMG_CF_TRUE_COLOR);
+#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+	w->vcanvas = lv_canvas_create(NULL);
+	lv_canvas_set_buffer(w->vcanvas, w->vbuf, LAYOUT_W, LAYOUT_H, LV_IMG_CF_TRUE_COLOR);
+#endif
 	sys_slist_append(&widgets, &w->node);
 	widget_battery_status_init(); widget_layer_status_init(); widget_output_status_init(); widget_charger_status_init();
 	struct status_state init = {0};
