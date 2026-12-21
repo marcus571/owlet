@@ -1,5 +1,5 @@
-// 2026-12-21：竖屏改为"离屏竖画布 + 软件旋转90°写入横画布"，
-// 因 ls0xx 不随 LVGL rotation 旋转输出。横屏路径不变。
+// 2026-12-21：竖屏=离屏竖画布+软件旋转90°写入横画布（ls0xx 不随 LVGL rotation）。
+// 修正：LVGL v8 用 lv_canvas_get_img()->data 取缓冲（无 lv_canvas_get_buf）。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -40,8 +40,8 @@ static void draw_separator(lv_obj_t *canvas) {
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 /* 竖画布(68x160) 顺时针90° → 横画布(160x68)：横屏左=竖屏上 */
 static void rotate_cw(lv_obj_t *dst, lv_obj_t *src) {
-	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_buf(src);
-	lv_color_t *d = (lv_color_t *)lv_canvas_get_buf(dst);
+	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_img(src)->data;
+	lv_color_t *d = (lv_color_t *)lv_canvas_get_img(dst)->data;
 	for (int x = 0; x < SCREEN_CANVAS_W; x++) {
 		for (int y = 0; y < SCREEN_CANVAS_H; y++) {
 			d[y * SCREEN_CANVAS_W + x] = s[(LAYOUT_W - 1 - x) * LAYOUT_W + y];
