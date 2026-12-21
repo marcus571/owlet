@@ -1,6 +1,6 @@
 # ============================================================
 # 仓库根 Kconfig
-# 2026-12-13：所有可调项移入配置（源码不留设置）；TS 分压按 30.1k。
+# 2026-12-21：新增 OWLET_BATTERY_ALERT（MAX17048 低电量报警，共享模块）。
 # ============================================================
 config OWLET_BLE_LED
 	bool "Owlet 指示灯驱动（蓝牙 + 可选锁定灯）"
@@ -34,7 +34,6 @@ config OWLET_CHARGER_I2C_ADDR
 config OWLET_CHARGER_DEFAULT_ICHG_MA
 	int "插入瞬间回读失败时显示用默认充电电流 (mA)"
 	default 500
-
 config OWLET_CHARGER_SDP_IINDPM_MA
 	int "SDP 输入电流上限 (mA)"
 	default 500
@@ -56,11 +55,9 @@ config OWLET_CHARGER_DCP_IINDPM_MA
 config OWLET_CHARGER_DCP_ICHG_MA
 	int "DCP 电池充电电流 (mA)，64mA 步进"
 	default 1200
-
 config OWLET_CHARGER_SAMPLE_MS
 	int "充电采样/mAh 积分周期 (ms)"
 	default 1000
-
 config OWLET_CHARGER_FIRST_DELAY_MS
 	int "插入后首次判定接口的延时 (ms)"
 	default 2000
@@ -70,23 +67,19 @@ config OWLET_CHARGER_HID_REFRESH_MS
 config OWLET_CHARGER_INT_REFRESH_MS
 	int "INT 触发后的刷新延时 (ms)"
 	default 100
-
 config OWLET_CHARGER_RAMP_STEP_MA
 	int "软启动每拍电流增量 (mA)"
 	default 256
-
 config OWLET_CHARGER_VINDPM_MV
 	int "固定绝对 VINDPM 门限 (mV)"
 	default 4400
 	range 3900 15300
-
 config OWLET_CHARGER_TS_RT1_OHM
 	int "TS 分压上臂电阻 RT1 (Ω)"
 	default 5230
 config OWLET_CHARGER_TS_RT2_OHM
 	int "TS 分压下臂电阻 RT2 (Ω，与 NTC 并联)"
 	default 30100
-
 config OWLET_CHARGER_TEMP_OFFSET_C
 	int "电池温度显示校准偏移 (℃)"
 	default 0
@@ -95,6 +88,26 @@ config OWLET_CHARGER_TEMP_MAX_STEP_C
 	int "电池温度每秒最大变化 (℃)，抑制噪声"
 	default 1
 	range 1 10
+endif
+
+menuconfig OWLET_BATTERY_ALERT
+	bool "MAX17048 低电量报警（ALRT 与充电灯共用）"
+	default y
+	help
+	  SOC 低于阈值 ALRT 拉低点亮共享红灯；回升到迟滞阈值以上清 ALERT 关灯。
+
+if OWLET_BATTERY_ALERT
+config OWLET_BATTERY_ALERT_SOC
+	int "低电量报警阈值 SOC (%)"
+	default 15
+	range 1 32
+config OWLET_BATTERY_ALERT_CLEAR_SOC
+	int "回升关灯阈值 SOC (%)，应略高于报警阈值作迟滞"
+	default 16
+	range 1 32
+config OWLET_BATTERY_ALERT_POLL_MS
+	int "检查/清报警周期 (ms)"
+	default 5000
 endif
 
 config OWLET_WDT
