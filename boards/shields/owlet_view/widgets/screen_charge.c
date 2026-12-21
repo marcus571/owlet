@@ -1,6 +1,6 @@
 // 充电屏 4 行×2 栏
-// 2026-12-21：IBAT 改名 ICHG（仍为实时充电电流）；右栏 VBAT 与 mAh 互换；
-// TEMP 保留一位小数（battery_temp_dc，0.1℃）。
+// 2026-12-21：IBAT→ICHG；VBAT 与 mAh 互换；TEMP 一位小数；
+// 电池温度 ≥ OVHT_C（默认60，对齐 BQ T5）时 TEMP 显示 OVHT。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -37,6 +37,8 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 
 	if (s->battery_temp_dc == INT16_MIN) {
 		snprintf(t, sizeof(t), "TEMP:--C");
+	} else if (s->battery_temp_dc >= (int16_t)(CONFIG_OWLET_CHARGER_OVHT_C * 10)) {
+		snprintf(t, sizeof(t), "TEMP:OVHT");
 	} else {
 		int v = (int)s->battery_temp_dc;
 		if (v < 0) snprintf(t, sizeof(t), "TEMP:-%d.%dC", (-v) / 10, (-v) % 10);
