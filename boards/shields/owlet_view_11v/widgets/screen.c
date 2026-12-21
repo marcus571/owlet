@@ -1,4 +1,5 @@
 // 2026-12-22：竖屏用 LVGL v8 lv_canvas_transform 旋转离屏竖画布进横画布（兼容 ZMK v0.3）。
+// 修正：pivot/offset 传指针（&pivot/&offset）。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -63,8 +64,8 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 	dsc.data = (const uint8_t *)w->vbuf;
 	lv_point_t pivot = { LAYOUT_W / 2, LAYOUT_H / 2 };
 	lv_point_t offset = { SCREEN_CANVAS_W / 2, SCREEN_CANVAS_H / 2 };
-	/* 900=顺时针90°(横屏左=竖屏上)；方向反改 2700 */
-	lv_canvas_transform(vis, &dsc, 900, LV_IMG_ZOOM_NONE, pivot, offset, false);
+	/* 900=顺时针90°(横屏左=竖屏上)；方向反改 2700。pivot/offset 传指针 */
+	lv_canvas_transform(vis, &dsc, 900, LV_IMG_ZOOM_NONE, &pivot, &offset, false);
 #endif
 	lv_obj_invalidate(widget_obj);
 }
