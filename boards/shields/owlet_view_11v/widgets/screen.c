@@ -1,5 +1,5 @@
-// 2026-12-21：竖屏=离屏竖画布+软件旋转写入横画布。
-// 修正旋转索引：顺时针 dst(x,y)=src(y, LAYOUT_H-1-x)，避免越界垃圾与方向错。
+// 2026-12-22：竖屏旋转改为按 1bit 打包操作（LV_COLOR_DEPTH=1，TRUE_COLOR 每像素1bit）。
+// 修复"半幅内容+半幅反相图标"：旧版按每像素1字节读写导致 stride 错位/越界。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -38,25 +38,32 @@ static void draw_separator(lv_obj_t *canvas) {
 }
 
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
+/* 1-bit 打包读写：stride=(w+7)/8，MSB-first */
+#define SRC_STRIDE ((LAYOUT_W + 7) / 8)
+#define DST_STRIDE ((SCREEN_CANVAS_W + 7) / 8)
+static inline int src_bit(const uint8_t *s, int sx, int sy) {
+	return (s[sy * SRC_STRIDE + (sx >> 3)] >> (7 - (sx & 7))) & 1;
+}
+static inline void dst_bit(uint8_t *d, int x, int y, int v) {
+	int idx = y * DST_STRIDE + (x >> 3);
+	uint8_t mask = (uint8_t)(1u << (7 - (x & 7)));
+	if (v) d[idx] |= mask; else d[idx] &= (uint8_t)~mask;
+}
 /* 顺时针90°：横屏左=竖屏上。dst 160x68, src 68x160 */
 static void rotate_cw(lv_obj_t *dst, lv_obj_t *src) {
-	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_img(src)->data;
-	lv_color_t *d = (lv_color_t *)lv_canvas_get_img(dst)->data;
-	for (int x = 0; x < SCREEN_CANVAS_W; x++) {
-		for (int y = 0; y < SCREEN_CANVAS_H; y++) {
-			d[y * SCREEN_CANVAS_W + x] = s[(LAYOUT_H - 1 - x) * LAYOUT_W + y];
-		}
-	}
+	const uint8_t *s = (const uint8_t *)lv_canvas_get_img(src)->data;
+	uint8_t *d = (uint8_t *)lv_canvas_get_img(dst)->data;
+	for (int x = 0; x < SCREEN_CANVAS_W; x++)
+		for (int y = 0; y < SCREEN_CANVAS_H; y++)
+			dst_bit(d, x, y, src_bit(s, y, LAYOUT_H - 1 - x));
 }
-/* 备用逆时针90°：若烧后方向仍反，把 draw_all 里 rotate_cw 改调 rotate_ccw */
+/* 备用逆时针90° */
 static void rotate_ccw(lv_obj_t *dst, lv_obj_t *src) {
-	const lv_color_t *s = (const lv_color_t *)lv_canvas_get_img(src)->data;
-	lv_color_t *d = (lv_color_t *)lv_canvas_get_img(dst)->data;
-	for (int x = 0; x < SCREEN_CANVAS_W; x++) {
-		for (int y = 0; y < SCREEN_CANVAS_H; y++) {
-			d[y * SCREEN_CANVAS_W + x] = s[x * LAYOUT_W + (LAYOUT_W - 1 - y)];
-		}
-	}
+	const uint8_t *s = (const uint8_t *)lv_canvas_get_img(src)->data;
+	uint8_t *d = (uint8_t *)lv_canvas_get_img(dst)->data;
+	for (int x = 0; x < SCREEN_CANVAS_W; x++)
+		for (int y = 0; y < SCREEN_CANVAS_H; y++)
+			dst_bit(d, x, y, src_bit(s, LAYOUT_W - 1 - y, x));
 }
 #endif
 
@@ -76,7 +83,7 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 		draw_charge_screen(t, &current_charger_state);
 	}
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	rotate_ccw(vis, t);   /* 方向反就改 rotate_ccw(vis, t); */
+	rotate_cw(vis, t);   /* 方向反改 rotate_ccw(vis, t); */
 #endif
 	lv_obj_invalidate(widget_obj);
 }
