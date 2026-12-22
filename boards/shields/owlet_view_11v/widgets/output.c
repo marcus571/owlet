@@ -1,8 +1,9 @@
 #include <lvgl.h>
+#include <stdio.h>
 #include "output.h"
 #include "../assets/custom_fonts.h"
 
-void draw_output_status(lv_obj_t *canvas, struct status_state *state) {
+void draw_output_status(lv_obj_t *canvas, const struct status_state *state) {
 	lv_draw_label_dsc_t label;
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
