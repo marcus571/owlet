@@ -9,10 +9,6 @@ struct zmk_widget_screen {
 	sys_snode_t node;
 	lv_obj_t *obj;
 	lv_color_t cbuf[SCREEN_CANVAS_W * SCREEN_CANVAS_H];
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	lv_obj_t *vcanvas;
-	lv_color_t vbuf[LAYOUT_W * LAYOUT_H];
-#endif
 	struct status_state state;
 	enum screen_id current_screen;
 	bool user_override;
