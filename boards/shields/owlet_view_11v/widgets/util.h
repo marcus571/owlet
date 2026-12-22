@@ -32,9 +32,7 @@ void init_rect_dsc(lv_draw_rect_dsc_t *rect_dsc, lv_color_t bg_color);
 void init_line_dsc(lv_draw_line_dsc_t *line_dsc, lv_color_t color, uint8_t width);
 void init_label_dsc(lv_draw_label_dsc_t *label_dsc, lv_color_t color, const lv_font_t *font, lv_text_align_t align);
 
-/* 竖屏画字：屏幕把缓冲逆时针转90°观看，+x 朝上。
-   词从上往下读 → 反序绘制；t_top=词首距顶端距离，u=横向位置。
-   起点必须用 len*12（不是 (len-1)*12），否则整段向顶端外溢出 12px。 */
+/* 竖排：词从上往下读（反序绘制）。t_top=词首距顶端距离，u=横向位置。字模 advance=12。 */
 static inline void owlet_vtext(lv_obj_t *c, lv_coord_t t_top, lv_coord_t u, const char *s, const lv_draw_label_dsc_t *dsc) {
 	int len = (int)strlen(s);
 	if (len <= 0) return;
@@ -43,5 +41,16 @@ static inline void owlet_vtext(lv_obj_t *c, lv_coord_t t_top, lv_coord_t u, cons
 	for (int i = 0; i < len; i++) rev[i] = s[len - 1 - i];
 	rev[len] = '\0';
 	lv_coord_t x = (lv_coord_t)(159 - t_top - len * 12);
-	lv_canvas_draw_text(c, x, u, 160, dsc, rev);
+	lv_canvas_draw_text(c, x, u, 160, (lv_draw_label_dsc_t *)dsc, rev);
+}
+
+/* 横排：词从左往右读，逐字沿横向(u)摆放。t=行顶端距屏幕顶端距离，u_start=行起点横向位置。
+   字模旋转后单字横向宽7，步距8；行高12。 */
+static inline void owlet_htext(lv_obj_t *c, lv_coord_t t, lv_coord_t u_start, const char *s, const lv_draw_label_dsc_t *dsc) {
+	lv_coord_t x = (lv_coord_t)(159 - t - 12);
+	char ch[2] = {0, 0};
+	for (int i = 0; s[i]; i++) {
+		ch[0] = s[i];
+		lv_canvas_draw_text(c, x, (lv_coord_t)(u_start + i * 8), 16, (lv_draw_label_dsc_t *)dsc, ch);
+	}
 }
