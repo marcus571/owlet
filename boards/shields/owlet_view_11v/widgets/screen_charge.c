@@ -19,23 +19,23 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	lv_draw_label_dsc_t label;
 	char lines[8][20];
 	char cur[12];
-	uint32_t sec = s->charge_duration_s;
-	snprintf(lines[0], 20, "TIME:%u:%02u", (unsigned)(sec / 3600), (unsigned)((sec % 3600) / 60));
-	fmt_current(cur, sizeof(cur), s->ibat_ma);
-	snprintf(lines[1], 20, "CHG:%s", cur);
+	snprintf(lines[0], 20, "%s %s", input_name(s->vbus_stat), chrg_name(s->chrg_stat));
 	fmt_current(cur, sizeof(cur), s->ichg_ma);
-	snprintf(lines[2], 20, "SET:%s", cur);
+	snprintf(lines[1], 20, "ISET:%s", cur);
+	fmt_current(cur, sizeof(cur), s->ibat_ma);
+	snprintf(lines[2], 20, "ICHG:%s", cur);
+	snprintf(lines[3], 20, "SOC:%u%%", s->battery_soc);
 	uint32_t cv = (s->battery_voltage_mv + 5) / 10;
-	snprintf(lines[3], 20, "VBAT:%u.%02uV", cv / 100, cv % 100);
-	snprintf(lines[4], 20, "SOC:%u%%", s->battery_soc);
-	snprintf(lines[5], 20, "mAh:%u", (unsigned)s->charged_mah);
+	snprintf(lines[4], 20, "VBAT:%u.%02uV", cv / 100, cv % 100);
 	if (s->battery_temp_dc == INT16_MIN) {
-		snprintf(lines[6], 20, "TEMP:--");
+		snprintf(lines[5], 20, "TEMP:--");
 	} else {
 		int d = s->battery_temp_dc; int neg = d < 0; int a = neg ? -d : d;
-		snprintf(lines[6], 20, "TEMP:%s%d.%u%s", neg ? "-" : "", a / 10, a % 10, s->therm_stat ? "*" : "");
+		snprintf(lines[5], 20, "TEMP:%s%d.%u%c", neg ? "-" : "", a / 10, a % 10, s->therm_stat ? '*' : 'C');
 	}
-	snprintf(lines[7], 20, "%s %s", input_name(s->vbus_stat), chrg_name(s->chrg_stat));
+	snprintf(lines[6], 20, "mAh:%u", (unsigned)s->charged_mah);
+	uint32_t sec = s->charge_duration_s;
+	snprintf(lines[7], 20, "TIME:%u:%02u", (unsigned)(sec / 3600), (unsigned)((sec % 3600) / 60));
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
 	for (int i = 0; i < 8; i++) owlet_htext(canvas, 8 + i * 18, 1, lines[i], &label);
