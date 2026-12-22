@@ -8,13 +8,13 @@ void draw_output_status(lv_obj_t *canvas, const struct status_state *state) {
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
 	if (state->selected_endpoint.transport == ZMK_TRANSPORT_USB) {
-		lv_canvas_draw_text(canvas, 58, 59, 100, &label, "USB");
-		lv_canvas_draw_text(canvas, 80, 59, 60, &label, state->usb_hid_ready ? "OK" : "--");
+		owlet_vtext(canvas, 60, 16, "USB", &label);
+		owlet_vtext(canvas, 60, 34, state->usb_hid_ready ? "OK" : "--", &label);
 	} else {
-		lv_canvas_draw_text(canvas, 58, 59, 100, &label, "BT");
+		owlet_vtext(canvas, 60, 12, "BT", &label);
 		char p[12]; snprintf(p, sizeof(p), "%d", state->active_profile_index + 1);
-		lv_canvas_draw_text(canvas, 58, 47, 100, &label, p);
-		lv_canvas_draw_text(canvas, 80, 59, 60, &label, state->active_profile_connected ? "OK" : "--");
+		owlet_vtext(canvas, 60, 28, p, &label);
+		owlet_vtext(canvas, 60, 44, state->active_profile_connected ? "OK" : "--", &label);
 	}
 #else
 	init_label_dsc(&label, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_CENTER);
