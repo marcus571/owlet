@@ -1,4 +1,3 @@
-// 2026-12-22：竖屏用 LVGL v8 lv_canvas_transform（9参：offset_x/y, pivot_x/y 为标量）。
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -28,8 +27,8 @@ static void draw_separator(lv_obj_t *canvas) {
 	lv_draw_rect_dsc_t dsc;
 	init_rect_dsc(&dsc, LVGL_FOREGROUND);
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	lv_canvas_draw_rect(canvas, 4, 66, 60, 1, &dsc);
-	lv_canvas_draw_rect(canvas, 4, 126, 60, 1, &dsc);
+	lv_canvas_draw_rect(canvas, 50, 3, 1, 60, &dsc);
+	lv_canvas_draw_rect(canvas, 104, 3, 1, 60, &dsc);
 #else
 	lv_canvas_draw_rect(canvas, 53, 4, 1, 61, &dsc);
 	lv_canvas_draw_rect(canvas, 106, 4, 1, 61, &dsc);
@@ -37,38 +36,16 @@ static void draw_separator(lv_obj_t *canvas) {
 }
 
 static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
-	lv_obj_t *vis = lv_obj_get_child(widget_obj, 0);
-	lv_obj_t *t = vis;
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	t = w->vcanvas;
-#endif
-	fill_background(t);
+	lv_obj_t *c = lv_obj_get_child(widget_obj, 0);
+	fill_background(c);
 	if (w->current_screen == SCREEN_0) {
-		draw_battery_status(t, &w->state);
-		draw_output_status(t, &w->state);
-		draw_layer_status(t, &w->state);
-		draw_separator(t);
+		draw_battery_status(c, &w->state);
+		draw_output_status(c, &w->state);
+		draw_layer_status(c, &w->state);
+		draw_separator(c);
 	} else {
-		draw_charge_screen(t, &current_charger_state);
+		draw_charge_screen(c, &current_charger_state);
 	}
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	fill_background(vis);
-	lv_img_dsc_t dsc;
-	dsc.header.always_zero = 0;
-	dsc.header.reserved = 0;
-	dsc.header.cf = LV_IMG_CF_TRUE_COLOR;
-	dsc.header.w = LAYOUT_W;
-	dsc.header.h = LAYOUT_H;
-	dsc.data_size = LAYOUT_W * LAYOUT_H;
-	dsc.data = (const uint8_t *)w->vbuf;
-	lv_coord_t pivot_x = LAYOUT_W / 2;
-	lv_coord_t pivot_y = LAYOUT_H / 2;
-	lv_coord_t offset_x = SCREEN_CANVAS_W / 2 - LAYOUT_W / 2;
-	lv_coord_t offset_y = SCREEN_CANVAS_H / 2 - LAYOUT_H / 2;
-	/* 900=顺时针90°(横屏左=竖屏上)；方向反改 2700 */
-	lv_canvas_transform(vis, &dsc, 900, LV_IMG_ZOOM_NONE,
-	                    offset_x, offset_y, pivot_x, pivot_y, false);
-#endif
 	lv_obj_invalidate(widget_obj);
 }
 
@@ -185,10 +162,6 @@ int zmk_widget_screen_init(struct zmk_widget_screen *w, lv_obj_t *parent) {
 	lv_obj_t *canvas = lv_canvas_create(w->obj);
 	lv_obj_align(canvas, LV_ALIGN_TOP_LEFT, 0, 0);
 	lv_canvas_set_buffer(canvas, w->cbuf, SCREEN_CANVAS_W, SCREEN_CANVAS_H, LV_IMG_CF_TRUE_COLOR);
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	w->vcanvas = lv_canvas_create(NULL);
-	lv_canvas_set_buffer(w->vcanvas, w->vbuf, LAYOUT_W, LAYOUT_H, LV_IMG_CF_TRUE_COLOR);
-#endif
 	sys_slist_append(&widgets, &w->node);
 	widget_battery_status_init(); widget_layer_status_init(); widget_output_status_init(); widget_charger_status_init();
 	struct status_state init = {0};
