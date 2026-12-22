@@ -36,11 +36,6 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	snprintf(lines[6], 20, "mAh:%u", (unsigned)s->charged_mah);
 	uint32_t sec = s->charge_duration_s;
 	snprintf(lines[7], 20, "TIME:%u:%u", (unsigned)(sec / 3600), (unsigned)((sec % 3600) / 60));
-#if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
 	for (int i = 0; i < 8; i++) owlet_htext(canvas, 9 + i * 18, 1, lines[i], &label);
-#else
-	init_label_dsc(&label, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_LEFT);
-	for (int i = 0; i < 8; i++) lv_canvas_draw_text(canvas, 3, 2 + i * 8, 154, &label, lines[i]);
-#endif
 }
