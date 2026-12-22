@@ -9,7 +9,7 @@
 void draw_layer_status(lv_obj_t *canvas, const struct status_state *state) {
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	lv_draw_img_dsc_t idsc; lv_draw_img_dsc_init(&idsc);
-	lv_canvas_draw_img(canvas, 11, 19, &layer_rot, &idsc);
+	lv_canvas_draw_img(canvas, 13, 19, &layer_rot, &idsc);
 	uint32_t mask = state->layer_mask;
 	uint8_t highest = state->layer_index;
 	uint8_t active[32];
