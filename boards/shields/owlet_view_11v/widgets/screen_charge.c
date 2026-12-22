@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <lvgl.h>
 #include "screen_charge.h"
+#include "util.h"
 #include "../assets/custom_fonts.h"
 
 static const char *vbus_name(uint8_t s) {
