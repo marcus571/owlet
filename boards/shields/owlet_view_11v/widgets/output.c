@@ -29,12 +29,12 @@ void draw_output_status(lv_obj_t *canvas, const struct status_state *state) {
 	const lv_img_dsc_t *bt = state->active_profile_connected ? &bt_large_connected_rot
 		: (state->active_profile_bonded ? &bt_large_disconnected_rot : &bt_large_searching_rot);
 	if (state->usb_hid_ready) {
-		lv_canvas_draw_img(canvas, 73, 22, bt, &idsc);
-		draw_device_dots_v(canvas, state, 90);
-		lv_canvas_draw_img(canvas, 50, 24, &usb_rot, &idsc);
+		lv_canvas_draw_img(canvas, 79, 22, bt, &idsc);
+		draw_device_dots_v(canvas, state, 88);
+		lv_canvas_draw_img(canvas, 48, 24, &usb_rot, &idsc);
 	} else {
-		lv_canvas_draw_img(canvas, 67, 22, bt, &idsc);
-		draw_device_dots_v(canvas, state, 98);
+		lv_canvas_draw_img(canvas, 73, 22, bt, &idsc);
+		draw_device_dots_v(canvas, state, 96);
 	}
 #else
 	(void)state;
