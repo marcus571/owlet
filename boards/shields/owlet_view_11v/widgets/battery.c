@@ -11,12 +11,11 @@ void draw_battery_status(lv_obj_t *canvas, const struct status_state *state) {
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	lv_draw_img_dsc_t idsc; lv_draw_img_dsc_init(&idsc);
 	lv_canvas_draw_img(canvas, 135, 12, &battery_flip, &idsc);
-	/* 填充点阵贴内腔：左起隔1px，上下恰在内腔，不盖外框/电池头 */
-	lv_canvas_draw_img(canvas, 137, 15, &battery_mask, &idsc);
+	lv_canvas_draw_img(canvas, 138, 15, &battery_mask, &idsc);
 	int fillw = 36 * state->battery / 100;
 	if (fillw < 36) {
 		lv_draw_rect_dsc_t bg; init_rect_dsc(&bg, LVGL_BACKGROUND);
-		lv_canvas_draw_rect(canvas, 137, 15 + fillw, 14, 36 - fillw, &bg);
+		lv_canvas_draw_rect(canvas, 138, 15 + fillw, 14, 36 - fillw, &bg);
 	}
 	lv_draw_label_dsc_t label;
 	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
