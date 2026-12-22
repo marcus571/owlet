@@ -44,10 +44,16 @@ static inline void owlet_vtext(lv_obj_t *c, lv_coord_t t_top, lv_coord_t u, cons
 	lv_canvas_draw_text(c, x, u, 160, (lv_draw_label_dsc_t *)dsc, rev);
 }
 
-/* 横排单字步距：正常7，标点/空格缩到4。 */
+/* 横排单字步距：正常7，标点/空格4。 */
 static inline int owlet_hadv(char c) {
 	if (c == ':' || c == '.' || c == ',' || c == ' ') return 4;
 	return 7;
+}
+/* 横排单字左移量：冒号/逗号去左空白(左贴前字母、右留空)；小数点居中。 */
+static inline int owlet_hshift(char c) {
+	if (c == ':' || c == ',') return -3;
+	if (c == '.') return -1;
+	return 0;
 }
 /* 横排：词从左往右读。t=行顶端距屏幕顶端距离，u_start=行起点。行高12。 */
 static inline void owlet_htext(lv_obj_t *c, lv_coord_t t, lv_coord_t u_start, const char *s, const lv_draw_label_dsc_t *dsc) {
@@ -56,7 +62,7 @@ static inline void owlet_htext(lv_obj_t *c, lv_coord_t t, lv_coord_t u_start, co
 	char ch[2] = {0, 0};
 	for (int i = 0; s[i]; i++) {
 		ch[0] = s[i];
-		lv_canvas_draw_text(c, x, u, 16, (lv_draw_label_dsc_t *)dsc, ch);
+		if (s[i] != ' ') lv_canvas_draw_text(c, x, (lv_coord_t)(u + owlet_hshift(s[i])), 16, (lv_draw_label_dsc_t *)dsc, ch);
 		u = (lv_coord_t)(u + owlet_hadv(s[i]));
 	}
 }
