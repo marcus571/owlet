@@ -38,7 +38,7 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	snprintf(lines[7], 20, "%s %s", input_name(s->vbus_stat), chrg_name(s->chrg_stat));
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
-	for (int i = 0; i < 8; i++) owlet_htext(canvas, 8 + i * 18, 2, lines[i], &label);
+	for (int i = 0; i < 8; i++) owlet_htext(canvas, 8 + i * 18, 1, lines[i], &label);
 #else
 	init_label_dsc(&label, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_LEFT);
 	for (int i = 0; i < 8; i++) lv_canvas_draw_text(canvas, 3, 2 + i * 8, 154, &label, lines[i]);
