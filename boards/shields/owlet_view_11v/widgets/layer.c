@@ -9,7 +9,7 @@
 void draw_layer_status(lv_obj_t *canvas, const struct status_state *state) {
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
 	lv_draw_img_dsc_t idsc; lv_draw_img_dsc_init(&idsc);
-	lv_canvas_draw_img(canvas, 17, 19, &layer_rot, &idsc);
+	lv_canvas_draw_img(canvas, 11, 19, &layer_rot, &idsc);
 	uint32_t mask = state->layer_mask;
 	uint8_t highest = state->layer_index;
 	uint8_t active[32];
@@ -20,7 +20,7 @@ void draw_layer_status(lv_obj_t *canvas, const struct status_state *state) {
 		if (count > MAX_DOTS) { start = count - MAX_DOTS; count = MAX_DOTS; }
 		int total_w = count * DOT_SIZE + (count - 1) * DOT_GAP;
 		lv_coord_t u0 = (lv_coord_t)(34 - total_w / 2);
-		lv_coord_t x = (lv_coord_t)(159 - 148 - DOT_SIZE);
+		lv_coord_t x = (lv_coord_t)(159 - 150 - DOT_SIZE);
 		lv_draw_rect_dsc_t fg; init_rect_dsc(&fg, LVGL_FOREGROUND);
 		lv_draw_rect_dsc_t bg; init_rect_dsc(&bg, LVGL_BACKGROUND);
 		for (int j = 0; j < count; j++) {
