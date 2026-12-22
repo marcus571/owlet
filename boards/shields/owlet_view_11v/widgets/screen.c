@@ -46,6 +46,11 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 	} else {
 		draw_charge_screen(c, &current_charger_state);
 	}
+#if IS_ENABLED(CONFIG_OWLET_VIEW_FLIP_180)
+	for (int i = 0, j = SCREEN_CANVAS_W * SCREEN_CANVAS_H - 1; i < j; i++, j--) {
+		lv_color_t tmp = w->cbuf[i]; w->cbuf[i] = w->cbuf[j]; w->cbuf[j] = tmp;
+	}
+#endif
 	lv_obj_invalidate(widget_obj);
 }
 
