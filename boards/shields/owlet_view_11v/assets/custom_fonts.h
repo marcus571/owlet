@@ -9,4 +9,5 @@ extern const lv_img_dsc_t bt_large_disconnected_rot;
 extern const lv_img_dsc_t bt_large_searching_rot;
 extern const lv_img_dsc_t battery_rot;
 extern const lv_img_dsc_t battery_mask_rot;
+extern const lv_img_dsc_t battery_flip;
 extern const lv_img_dsc_t layer_rot;
