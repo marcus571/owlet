@@ -27,8 +27,8 @@ static void draw_separator(lv_obj_t *canvas) {
 	lv_draw_rect_dsc_t dsc;
 	init_rect_dsc(&dsc, LVGL_FOREGROUND);
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	lv_canvas_draw_rect(canvas, 50, 3, 1, 60, &dsc);
-	lv_canvas_draw_rect(canvas, 104, 3, 1, 60, &dsc);
+	lv_canvas_draw_rect(canvas, 111, 3, 1, 60, &dsc);
+	lv_canvas_draw_rect(canvas, 43, 3, 1, 60, &dsc);
 #else
 	lv_canvas_draw_rect(canvas, 53, 4, 1, 61, &dsc);
 	lv_canvas_draw_rect(canvas, 106, 4, 1, 61, &dsc);
