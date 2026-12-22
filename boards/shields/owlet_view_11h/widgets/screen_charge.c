@@ -1,6 +1,5 @@
 // 充电屏 4 行×2 栏
-// 2026-12-21：IBAT→ICHG；VBAT 与 mAh 互换；TEMP 一位小数；
-// 电池温度 ≥ OVHT_C（默认60，对齐 BQ T5）时 TEMP 显示 OVHT。
+// 2026-12-22：PORT→输入类型+充电状态(如 USB FST)；TIME 统一 h:mm，分钟去前导零。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -10,6 +9,9 @@
 static void fmt_current(char *buf, size_t n, uint16_t ma) {
 	if (ma < 1000) snprintf(buf, n, "%umA", ma);
 	else snprintf(buf, n, "%u.%uA", ma / 1000, (ma % 1000) / 100);
+}
+static const char *chrg_name(uint8_t c) {
+	switch (c) { case 1: return "PRE"; case 2: return "FST"; case 3: return "FULL"; default: return "IDLE"; }
 }
 
 void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_changed *s) {
@@ -24,7 +26,7 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	if (s->vbus_stat == 1) port = "USB";
 	else if (s->vbus_stat == 2) port = "USBH";
 	else if (s->vbus_stat == 3) port = "CHG";
-	snprintf(t, sizeof(t), "PORT:%s", port);
+	snprintf(t, sizeof(t), "%s %s", port, chrg_name(s->chrg_stat));
 	lv_canvas_draw_text(canvas, 3, 2, 76, &ld, t);
 
 	fmt_current(cur, sizeof(cur), s->ichg_ma);
@@ -56,7 +58,6 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	lv_canvas_draw_text(canvas, 83, 34, 76, &ld, t);
 
 	uint32_t sec = s->charge_duration_s, h = sec / 3600, m = (sec / 60) % 60;
-	if (h == 0) snprintf(t, sizeof(t), "TIME:%um", (unsigned)m);
-	else snprintf(t, sizeof(t), "TIME:%uh%um", (unsigned)h, (unsigned)m);
+	snprintf(t, sizeof(t), "TIME:%u:%u", (unsigned)h, (unsigned)m);
 	lv_canvas_draw_text(canvas, 83, 50, 76, &ld, t);
 }
