@@ -1,52 +1,36 @@
-#include "screen_charge.h"
-#include "util.h"
-#include "../assets/custom_fonts.h"
 #include <stdio.h>
-#include <stdint.h>
+#include <lvgl.h>
+#include "screen_charge.h"
+#include "../assets/custom_fonts.h"
 
-static void fmt_current(char *b, size_t n, uint16_t ma) {
-	if (ma < 1000) snprintf(b, n, "%umA", ma);
-	else snprintf(b, n, "%u.%uA", ma / 1000, (ma % 1000) / 100);
+static void fmt_time_min(char *buf, size_t n, uint16_t min) {
+	if (min == 0xFFFF) snprintf(buf, n, "--");
+	else snprintf(buf, n, "%uh%02um", min / 60, min % 60);
 }
 
-void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_changed *s) {
-	lv_draw_label_dsc_t ld;
-	init_label_dsc(&ld, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_LEFT);
-	char t[32], cur[16];
-
+void draw_charge_screen(lv_obj_t *canvas, struct owlet_charger_state_changed *s) {
+	lv_draw_label_dsc_t label;
+	char lines[8][24];
+	char t[16];
+	fmt_time_min(t, sizeof(t), s->time_to_full_min);
+	snprintf(lines[0], 24, "TIME:%s", t);
+	snprintf(lines[1], 24, "IN:%umA", s->iindpm_ma);
+	snprintf(lines[2], 24, "CHG:%umA", s->ichg_ma);
+	snprintf(lines[3], 24, "VBUS:%umV", s->vbus_mv);
+	snprintf(lines[4], 24, "VBAT:%umV", s->vbat_mv);
+	snprintf(lines[5], 24, "VSYS:%umV", s->vsys_mv);
+	if (s->temp_valid) snprintf(lines[6], 24, "T:%d.%uC", s->temp_dc / 10, s->temp_dc % 10);
+	else snprintf(lines[6], 24, "T:--");
+	snprintf(lines[7], 24, "%s%s%s", s->pg ? "PG" : "--", s->vdpm ? " D" : "", s->therm ? " T" : "");
 #if IS_ENABLED(CONFIG_OWLET_VIEW_VERTICAL)
-	/* 单列 8 行，y=2..142 步长 20；超宽标签缩短 T:/V: */
-	const int y[8] = {2, 22, 42, 62, 82, 102, 122, 142};
-	const char *port = s->vbus_stat == 1 ? "USB" : s->vbus_stat == 2 ? "USBH" : s->vbus_stat == 3 ? "CHG" : "UNK";
-	snprintf(t, sizeof(t), "PORT:%s", port); lv_canvas_draw_text(canvas, 3, y[0], 62, &ld, t);
-	fmt_current(cur, sizeof(cur), s->ichg_ma); snprintf(t, sizeof(t), "ISET:%s", cur); lv_canvas_draw_text(canvas, 3, y[1], 62, &ld, t);
-	fmt_current(cur, sizeof(cur), s->ibat_ma); snprintf(t, sizeof(t), "ICHG:%s", cur); lv_canvas_draw_text(canvas, 3, y[2], 62, &ld, t);
-	if (s->battery_temp_dc == INT16_MIN) snprintf(t, sizeof(t), "T:--C");
-	else if (s->battery_temp_dc >= (int16_t)(CONFIG_OWLET_CHARGER_OVHT_C * 10)) snprintf(t, sizeof(t), "T:OVHT");
-	else { int v = s->battery_temp_dc; if (v < 0) snprintf(t, sizeof(t), "T:-%d.%dC", (-v)/10, (-v)%10); else snprintf(t, sizeof(t), "T:%d.%dC", v/10, v%10); }
-	lv_canvas_draw_text(canvas, 3, y[3], 62, &ld, t);
-	snprintf(t, sizeof(t), "SOC:%u%%", s->battery_soc); lv_canvas_draw_text(canvas, 3, y[4], 62, &ld, t);
-	snprintf(t, sizeof(t), "mAh:%u", (unsigned)s->charged_mah); lv_canvas_draw_text(canvas, 3, y[5], 62, &ld, t);
-	snprintf(t, sizeof(t), "V:%u.%02uV", s->battery_voltage_mv/1000, (s->battery_voltage_mv%1000)/10); lv_canvas_draw_text(canvas, 3, y[6], 62, &ld, t);
-	uint32_t sec = s->charge_duration_s, h = sec/3600, m = (sec/60)%60;
-	if (h == 0) snprintf(t, sizeof(t), "TIME:%um", (unsigned)m); else snprintf(t, sizeof(t), "TIME:%uh%um", (unsigned)h, (unsigned)m);
-	lv_canvas_draw_text(canvas, 3, y[7], 62, &ld, t);
+	init_label_dsc(&label, LVGL_FOREGROUND, &cherry12_rot, LV_TEXT_ALIGN_LEFT);
+	for (int i = 0; i < 8; i++) {
+		lv_canvas_draw_text(canvas, 2, 60 - i * 8, 158, &label, lines[i]);
+	}
 #else
-	lv_draw_rect_dsc_t line; init_rect_dsc(&line, LVGL_FOREGROUND);
-	lv_canvas_draw_rect(canvas, 79, 2, 1, 64, &line);
-	const char *port = s->vbus_stat == 1 ? "USB" : s->vbus_stat == 2 ? "USBH" : s->vbus_stat == 3 ? "CHG" : "UNK";
-	snprintf(t, sizeof(t), "PORT:%s", port); lv_canvas_draw_text(canvas, 3, 2, 76, &ld, t);
-	fmt_current(cur, sizeof(cur), s->ichg_ma); snprintf(t, sizeof(t), "ISET:%s", cur); lv_canvas_draw_text(canvas, 3, 18, 76, &ld, t);
-	fmt_current(cur, sizeof(cur), s->ibat_ma); snprintf(t, sizeof(t), "ICHG:%s", cur); lv_canvas_draw_text(canvas, 3, 34, 76, &ld, t);
-	if (s->battery_temp_dc == INT16_MIN) snprintf(t, sizeof(t), "TEMP:--C");
-	else if (s->battery_temp_dc >= (int16_t)(CONFIG_OWLET_CHARGER_OVHT_C * 10)) snprintf(t, sizeof(t), "TEMP:OVHT");
-	else { int v = s->battery_temp_dc; if (v < 0) snprintf(t, sizeof(t), "TEMP:-%d.%dC", (-v)/10, (-v)%10); else snprintf(t, sizeof(t), "TEMP:%d.%dC", v/10, v%10); }
-	lv_canvas_draw_text(canvas, 3, 50, 76, &ld, t);
-	snprintf(t, sizeof(t), "SOC:%u%%", s->battery_soc); lv_canvas_draw_text(canvas, 83, 2, 76, &ld, t);
-	snprintf(t, sizeof(t), "mAh:%u", (unsigned)s->charged_mah); lv_canvas_draw_text(canvas, 83, 18, 76, &ld, t);
-	snprintf(t, sizeof(t), "VBAT:%u.%02uV", s->battery_voltage_mv/1000, (s->battery_voltage_mv%1000)/10); lv_canvas_draw_text(canvas, 83, 34, 76, &ld, t);
-	uint32_t sec = s->charge_duration_s, h = sec/3600, m = (sec/60)%60;
-	if (h == 0) snprintf(t, sizeof(t), "TIME:%um", (unsigned)m); else snprintf(t, sizeof(t), "TIME:%uh%um", (unsigned)h, (unsigned)m);
-	lv_canvas_draw_text(canvas, 83, 50, 76, &ld, t);
+	init_label_dsc(&label, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_LEFT);
+	for (int i = 0; i < 8; i++) {
+		lv_canvas_draw_text(canvas, 3, 2 + i * 8, 154, &label, lines[i]);
+	}
 #endif
 }
