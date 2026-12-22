@@ -1,8 +1,9 @@
 #include <lvgl.h>
+#include <stdio.h>
 #include "layer.h"
 #include "../assets/custom_fonts.h"
 
-void draw_layer_status(lv_obj_t *canvas, struct status_state *state) {
+void draw_layer_status(lv_obj_t *canvas, const struct status_state *state) {
 	lv_draw_label_dsc_t label;
 	char t[8];
 	snprintf(t, sizeof(t), "L%u", state->layer_index);
