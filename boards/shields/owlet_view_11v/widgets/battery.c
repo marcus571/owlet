@@ -16,7 +16,7 @@ void draw_battery_status(lv_obj_t *canvas, const struct status_state *state) {
 	int fillw = 36 * state->battery / 100;
 	if (fillw > 0) lv_canvas_draw_rect(canvas, 115, 20, fillw, 18, &fg);
 	lv_canvas_draw_rect(canvas, 153, 26, 4, 6, &fg);
-	owlet_vtext(canvas, 8, 46, t, &label);
+	owlet_vtext(canvas, 6, 46, t, &label);
 #else
 	init_label_dsc(&label, LVGL_FOREGROUND, &pixel_operator_mono, LV_TEXT_ALIGN_CENTER);
 	lv_canvas_draw_text(canvas, 3, 52, 48, &label, t);
