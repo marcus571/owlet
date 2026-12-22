@@ -1,7 +1,6 @@
 #include "widgets/screen.h"
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
-#include "assets/pixel_operator_mono.c"
 #include "assets/cherry12_rot.c"
 #include "assets/images_rot.c"
 #include "assets/custom_fonts.h"
