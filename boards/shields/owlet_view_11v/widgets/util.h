@@ -44,13 +44,14 @@ static inline void owlet_vtext(lv_obj_t *c, lv_coord_t t_top, lv_coord_t u, cons
 	lv_canvas_draw_text(c, x, u, 160, (lv_draw_label_dsc_t *)dsc, rev);
 }
 
-/* 横排单字步距：正常7；冒号/逗号/小数点3（左1px右1px）；空格4。 */
+/* 横排单字步距：正常7；冒号/逗号4(左1px右2px)；小数点3(左右各1px)；空格4。 */
 static inline int owlet_hadv(char c) {
-	if (c == ':' || c == '.' || c == ',') return 3;
+	if (c == ':' || c == ',') return 4;
+	if (c == '.') return 3;
 	if (c == ' ') return 4;
 	return 7;
 }
-/* 横排单字左移量：冒号/逗号/小数点左移2 → 内容落 u+1，左隔1px、右留1px（小数点即居中）。 */
+/* 横排单字左移量：冒号/逗号/小数点左移2 → 内容落 u+1，左隔1px。 */
 static inline int owlet_hshift(char c) {
 	if (c == ':' || c == ',' || c == '.') return -2;
 	return 0;
