@@ -1,6 +1,5 @@
 // 充电屏 4 行×2 栏
-// 2026-12-22：PORT→输入类型+充电状态；TIME 统一 h:mm 分钟去前导零；
-// 左栏加宽2px：分隔线79→81，左max_w76→78，右栏x83→85/max_w76→74。
+// 2026-12-24：过热改用 数值+*（therm_stat），移除 OVHT 显示。
 #include "screen_charge.h"
 #include "util.h"
 #include "../assets/custom_fonts.h"
@@ -39,13 +38,10 @@ void draw_charge_screen(lv_obj_t *canvas, const struct owlet_charger_state_chang
 	lv_canvas_draw_text(canvas, 3, 34, 78, &ld, t);
 
 	if (s->battery_temp_dc == INT16_MIN) {
-		snprintf(t, sizeof(t), "TEMP:--C");
-	} else if (s->battery_temp_dc >= (int16_t)(CONFIG_OWLET_CHARGER_OVHT_C * 10)) {
-		snprintf(t, sizeof(t), "TEMP:OVHT");
+		snprintf(t, sizeof(t), "TEMP:--");
 	} else {
-		int v = (int)s->battery_temp_dc;
-		if (v < 0) snprintf(t, sizeof(t), "TEMP:-%d.%dC", (-v) / 10, (-v) % 10);
-		else snprintf(t, sizeof(t), "TEMP:%d.%dC", v / 10, v % 10);
+		int v = (int)s->battery_temp_dc; int neg = v < 0; int a = neg ? -v : v;
+		snprintf(t, sizeof(t), "TEMP:%s%d.%u%c", neg ? "-" : "", a / 10, a % 10, s->therm_stat ? '*' : 'C');
 	}
 	lv_canvas_draw_text(canvas, 3, 50, 78, &ld, t);
 
