@@ -2,8 +2,9 @@
  * owlet_usb_switch.c
  * 路径：src/owlet_usb_switch.c
  *
- * 2026-12-21：温度改 0.1℃ 单位输出（battery_temp_dc），供屏幕一位小数显示。
- * 其余同 12-13：三分类、软启动、关 ICO/MaxCharge/HVDCP、固定 VINDPM、
+ * 2026-12-24：新增 ITERM 配置写入（REG05[3:0]，保留 EN_TERM）。
+ * 2026-12-21：温度 0.1℃ 输出（battery_temp_dc）。
+ * 其余：三分类、软启动、关 ICO/MaxCharge/HVDCP、固定 VINDPM、
  * 每轮自愈/喂狗、1s 采样、mAh 积分、温度中位数+限幅；设置全在 Kconfig/conf。
  */
 #include <zephyr/kernel.h>
@@ -31,6 +32,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG02          0x02
 #define REG03          0x03
 #define REG04          0x04
+#define REG05          0x05
 #define REG07          0x07
 #define REG09          0x09
 #define REG0B          0x0B
@@ -49,6 +51,7 @@ ZMK_EVENT_IMPL(owlet_charger_state_changed);
 #define REG03_WD_RST        BIT(6)
 #define REG03_CHG_CONFIG    BIT(4)
 #define REG04_ICHG_MASK     0x7F
+#define REG05_ITERM_MASK    0x0F
 #define REG07_STAT_DIS      BIT(6)
 #define REG09_BATFET_DIS    BIT(5)
 #define REG0D_FORCE_VINDPM  BIT(7)
@@ -125,6 +128,24 @@ static void bq_keep_abs_vindpm(void) {
 	}
 }
 
+/* ITERM：REG05[3:0]，偏移64mA步进64mA；保留 bit7 EN_TERM 等高位 */
+static void write_iterm(void) {
+	uint8_t v;
+	if (bq_read(REG05, &v) == 0) {
+		int code = (CONFIG_OWLET_CHARGER_ITERM_MA / 64) - 1;
+		if (code < 0) {
+			code = 0;
+		}
+		if (code > 15) {
+			code = 15;
+		}
+		uint8_t want = (uint8_t)((v & ~REG05_ITERM_MASK) | (uint8_t)code);
+		if (want != v) {
+			bq_write(REG05, want);
+		}
+	}
+}
+
 static void bq_force_enable(void) {
 	uint8_t v;
 	if (bq_read(REG00, &v) == 0 && (v & REG00_EN_HIZ)) {
@@ -147,6 +168,7 @@ static void bq_init(void) {
 	}
 	bq_keep_abs_vindpm();
 	bq_force_enable();
+	write_iterm();
 	bq_clear_batfet_dis();
 	bq_feed_wdt();
 }
@@ -383,6 +405,7 @@ static void sample_handler(struct k_work *work) {
 	bq_clear_batfet_dis();
 	bq_keep_abs_vindpm();
 	bq_force_enable();
+	write_iterm();
 
 	int64_t elapsed = now - charge_start_time;
 
