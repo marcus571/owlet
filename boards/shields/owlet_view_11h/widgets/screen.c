@@ -19,10 +19,14 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #include "screen.h"
 #include "screen_charge.h"
 #include "screen_diag.h"
+#include "screen_summary.h"
 #include "owlet_charger_event.h"
+#include "owlet_gauge_bq27441.h"
 
 static sys_slist_t widgets = SYS_SLIST_STATIC_INIT(&widgets);
 static struct owlet_charger_state_changed current_charger_state = {0};
+static struct charge_summary summary = {0};
+static uint8_t prev_chrg_stat = 0;
 
 static void draw_separator(lv_obj_t *canvas) {
 	lv_draw_rect_dsc_t dsc;
@@ -41,8 +45,10 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 		draw_separator(c);
 	} else if (w->current_screen == SCREEN_1) {
 		draw_charge_screen(c, &current_charger_state);
-	} else {
+	} else if (w->current_screen == SCREEN_2) {
 		draw_diag(c);
+	} else {
+		draw_charge_summary(c, &summary);
 	}
 	lv_obj_invalidate(widget_obj);
 }
@@ -50,7 +56,7 @@ static void draw_all(lv_obj_t *widget_obj, struct zmk_widget_screen *w) {
 static void swap_work_handler(struct k_work *work) {
 	struct zmk_widget_screen *w;
 	SYS_SLIST_FOR_EACH_CONTAINER(&widgets, w, node) {
-		w->current_screen = (enum screen_id)((w->current_screen + 1) % 3);
+		w->current_screen = (enum screen_id)((w->current_screen + 1) % 4);
 		w->user_override = true;
 		draw_all(w->obj, w);
 	}
@@ -58,12 +64,32 @@ static void swap_work_handler(struct k_work *work) {
 static K_WORK_DEFINE(swap_work, swap_work_handler);
 void zmk_widget_screen_toggle(void) { k_work_submit_to_queue(zmk_display_work_q(), &swap_work); }
 
+static void latch_summary(const struct owlet_charger_state_changed *s) {
+	summary.duration_s = s->charge_duration_s;
+	summary.charged_mah = s->charged_mah;
+	summary.design_mah =
+#if IS_ENABLED(CONFIG_OWLET_GAUGE_BQ27441)
+		owlet_gauge_bq27441_design();
+#else
+		0;
+#endif
+	summary.soh =
+#if IS_ENABLED(CONFIG_OWLET_GAUGE_BQ27441)
+		owlet_gauge_bq27441_soh();
+#else
+		0;
+#endif
+}
+
 static void charger_status_update_cb(struct owlet_charger_state_changed state) {
 	current_charger_state = state;
 	struct zmk_widget_screen *w;
 	if (state.is_charging) {
+		bool just_full = (state.chrg_stat == 3 && prev_chrg_stat != 3);
+		if (just_full) latch_summary(&state);
 		SYS_SLIST_FOR_EACH_CONTAINER(&widgets, w, node) {
-			if (!w->user_override) w->current_screen = SCREEN_1;
+			if (!w->user_override)
+				w->current_screen = (state.chrg_stat == 3) ? SCREEN_3 : SCREEN_1;
 			draw_all(w->obj, w);
 		}
 	} else {
@@ -71,6 +97,7 @@ static void charger_status_update_cb(struct owlet_charger_state_changed state) {
 			w->user_override = false; w->current_screen = SCREEN_0; draw_all(w->obj, w);
 		}
 	}
+	prev_chrg_stat = state.chrg_stat;
 }
 static struct owlet_charger_state_changed charger_status_get_state(const zmk_event_t *eh) {
 	struct owlet_charger_state_changed empty = {0};
