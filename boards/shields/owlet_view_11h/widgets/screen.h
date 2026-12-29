@@ -3,7 +3,7 @@
 #include <zephyr/kernel.h>
 #include "util.h"
 
-enum screen_id { SCREEN_0 = 0, SCREEN_1, SCREEN_2 };
+enum screen_id { SCREEN_0 = 0, SCREEN_1, SCREEN_2, SCREEN_3 };
 
 struct zmk_widget_screen {
 	sys_snode_t node;
