@@ -1,0 +1,9 @@
+#pragma once
+#include <stdint.h>
+uint8_t owlet_gauge_bq27441_soc(void);
+uint8_t owlet_gauge_bq27441_soh(void);
+uint16_t owlet_gauge_bq27441_fcc(void);
+uint16_t owlet_gauge_bq27441_rm(void);
+uint16_t owlet_gauge_bq27441_design(void);
+void owlet_gauge_bq27441_start(void);
+uint32_t owlet_gauge_bq27441_charged_mah(void);
