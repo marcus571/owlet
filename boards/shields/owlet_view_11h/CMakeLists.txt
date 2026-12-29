@@ -6,6 +6,7 @@ target_sources(app PRIVATE
   widgets/screen.c
   widgets/screen_charge.c
   widgets/screen_diag.c
+  widgets/screen_summary.c
   widgets/battery.c
   widgets/output.c
   widgets/layer.c
