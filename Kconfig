@@ -1,7 +1,6 @@
 # ============================================================
 # 仓库根 Kconfig
-# 2026-12-24：新增 OWLET_CHARGER_ITERM_MA（终止电流，默认128）；
-#   移除 OVHT_C（过热改用 数值+* 显示，由 therm_stat 驱动）。
+# 2026-12-29：新增 OWLET_GAUGE_BQ27441（设计电量配置）。
 # ============================================================
 config OWLET_BLE_LED
 	bool "Owlet 指示灯驱动（蓝牙 + 可选锁定灯）"
@@ -91,6 +90,18 @@ config OWLET_CHARGER_TEMP_MAX_STEP_C
 	int "电池温度每秒最大变化 (℃)，抑制噪声"
 	default 1
 	range 1 10
+endif
+
+menuconfig OWLET_GAUGE_BQ27441
+	bool "BQ27441 电量计（双电量计测试板）"
+	default y
+	help
+	  读取 BQ27441 SOC/SOH/FCC/RM，上电写入设计电量；充入电量用 ΔRM。
+if OWLET_GAUGE_BQ27441
+config OWLET_GAUGE_DESIGN_CAP_MAH
+	int "电池设计电量 (mAh)，写入 BQ27441 DesignCapacity"
+	default 1000
+	range 100 32000
 endif
 
 menuconfig OWLET_BATTERY_ALERT
